@@ -79,7 +79,10 @@ def run(ticker: str, force: bool = False) -> dict:
                 log.warning("Segmen %s %s gagal dibaca: %s", ticker, p.label, e)
             if not segments:
                 log.info("%s %s: tabel segmen di PDF tidak terbaca/tidak cocok, dilewati.", ticker, p.label)
+        notes_found = _read_notes(local_p, local_x, parsed) if pdf else []
+        _override_bank_noncore(parsed, notes_found)
         store.ingest(data, parsed, segments, sig)
+        data["periods"][p.key]["evidence"] = _evidence(parsed, notes_found)
         from core.sysfiles import structure_notes
         manual = structure_notes().get((ticker, p.label))
         if manual:
@@ -138,3 +141,94 @@ def _structure_keywords(pdf_path, year: int):
     except Exception:
         return None
     return None
+
+
+# ------------------------------------------------------------ bukti penyebab (catatan PDF + arus kas)
+def _read_notes(pdf_path, xlsx_path, parsed) -> list:
+    """Baca catatan PDF yang tervalidasi terhadap angka laporan laba rugi Excel."""
+    from openpyxl import load_workbook
+    from bot2_extractor.idx_excel import _pick
+    from bot2_extractor import notes
+    try:
+        wb = load_workbook(xlsx_path, read_only=True)
+        isr = _pick(wb, "Statement of profit or loss")
+    except Exception:
+        return []
+    f = parsed.get("factor") or 1.0
+    targets = {r["en"]: r["cur"] for r in isr if r["cur"]
+               and not r["en"].lower().startswith(("total comprehensive", "other comprehensive", "basic", "diluted",
+                                                   "comprehensive"))}
+    cur = parsed["cur"]
+    for k, name in (("noncore_income", "other operating income (total)"), ("opex", "operating expenses (total)"),
+                    ("provision", "provision (total)")):
+        if cur.get(k):
+            targets[name] = cur[k] / f
+    try:
+        return notes.read_notes(pdf_path, targets, f)
+    except Exception as e:
+        log.warning("Catatan PDF gagal dibaca: %s", e)
+        return []
+
+
+def _override_bank_noncore(parsed, notes_found):
+    """Bank: rincian pendapatan operasional lain dari catatan PDF (lebih akurat daripada pos 'lainnya' di Excel)."""
+    if not parsed["template"].startswith("bank"):
+        return
+    note = next((n for n in notes_found if n["topic"] == "other_income" and n["matched"] == "other operating income (total)"), None)
+    if not note or not note["groups"]:
+        return
+    comps, used = {}, set()
+    for g in note["groups"]:
+        low = " ".join(x["id"].lower() for x in g["items"])
+        gain = sum(abs(x["cur"]) for x in g["items"] if x["id"].lower().startswith(("keuntungan", "kenaikan", "kerugian",
+                                                                                    "penurunan", "gain", "loss")))
+        if gain >= 0.8 * sum(abs(x["cur"]) for x in g["items"]):
+            name = "Keuntungan surat berharga"
+        elif any(w in low for w in ("rahn", "komisi", "provisi", "administrasi", "jasa", "imbalan", "fee")):
+            name = "Pendapatan berbasis jasa"
+        else:
+            name = g["id"] or "Pendapatan lainnya"
+        comps[name] = (comps.get(name, (0, 0))[0] + g["cur"], comps.get(name, (0, 0))[1] + g["prior"])
+        used |= {id(x) for x in g["items"]}
+    group_items = [x for g in note["groups"] for x in g["items"]]
+    for x in note["items"]:
+        if any(x["cur"] == y["cur"] and x["id"] == y["id"] for y in group_items) or \
+                any(abs(x["cur"] - g["cur"]) < 1 for g in note["groups"]):
+            continue
+        comps[x["id"]] = (x["cur"], x["prior"])
+    tot_c, tot_p = sum(v[0] for v in comps.values()), sum(v[1] for v in comps.values())
+    if abs(tot_c - note["total"]["cur"]) > 0.005 * abs(note["total"]["cur"]):
+        log.info("Rincian pendapatan lain dari catatan tidak menjumlah ke total, dilewati.")
+        return
+    for side in ("cur", "prior"):
+        for k in [k for k in parsed[side] if k.startswith("noncore_comp::")]:
+            del parsed[side][k]
+    for name, (c, pr) in comps.items():
+        parsed["cur"][f"noncore_comp::{name}"] = c
+        parsed["prior"][f"noncore_comp::{name}"] = pr
+
+
+def _evidence(parsed, notes_found) -> dict:
+    """Ringkasan penyebab per topik, disimpan di gudang data dan dipakai narasi & prompt Claude."""
+    from bot2_extractor import notes
+    ev = {}
+    for n in notes_found:
+        d = notes.drivers(n, top=6, min_share=0.05)
+        if not d:
+            continue
+        item = {"total": n["total"], "drivers": d, "page": n["page"],
+                "groups": [{"label": notes._clean(g["id"]), "cur": g["cur"], "prior": g["prior"]}
+                           for g in n.get("groups", []) if abs(g["cur"] - n["total"]["cur"]) > 1]}
+        if n["topic"] == "tax":
+            one = sum(x["cur"] for x in d if x["one_off"] and x["cur"] > 0 and not x["prior"])
+            pbt = parsed["cur"].get("pbt")
+            if one and pbt:
+                item["etr_ex_oneoff"] = (n["total"]["cur"] - one) / pbt
+                item["oneoff_tax"] = one
+        ev[n["topic"]] = item
+    for sec in ("investing", "financing"):
+        key = "cf_cfi" if sec == "investing" else "cf_cff"
+        d = notes.cash_flow_drivers(parsed.get("cf_lines", {}).get(sec, []), parsed["cur"].get(key) or 0)
+        if d:
+            ev[f"cf_{sec}"] = {"drivers": d}
+    return ev

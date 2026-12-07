@@ -86,6 +86,8 @@ def movement(c: Ctx, key, i_cur=1, i_base=0, gi=0, suffix="YoY", label_profit=Fa
     g = c.g(key, gi)
     if g is None:
         return f"tercatat sebesar {F.money(cur, (key, i_cur))}"
+    if g >= 1:                                     # pertumbuhan > 100%: nominal, bukan persen
+        return f"naik lebih dari dua kali lipat ({suffix}) menjadi {F.money(cur, (key, i_cur))}"
     b = band(g)
     if b == "stabil":
         return f"relatif stabil di {F.money(cur, (key, i_cur))} ({F.pct(g, signed=True)} {suffix})"
@@ -137,7 +139,7 @@ def drivers(c: Ctx, prefix, total_key, noun):
 
     def nm(r):
         return "pos lain-lain yang tidak dirinci di laporan" if r["label"].lower().startswith("lainnya") \
-            else r["label"][:1].lower() + r["label"][1:]
+            else soft_lower(r["label"])
     r0, d0 = same[0]
     if d0 / S > N.get("driver_main_share", 0.5):
         head = f"terutama berasal dari {nm(r0)} sebesar {F.money(d0, how='delta')} ({F.share(d0 / S)})"
@@ -214,6 +216,9 @@ def bridge(c: Ctx, bank=False):
 
     def label(n, x):
         if n == "beban pajak":
+            etr_, etr0_ = c.v("r_etr"), c.v("r_etr", 0)
+            if x > 0 and None not in (etr_, etr0_) and etr_ > etr0_:
+                return "beban pajak yang lebih rendah karena laba sebelum pajak turun (meski tarifnya naik)"
             return "beban pajak yang lebih rendah" if x > 0 else "beban pajak yang lebih tinggi"
         if n == "beban pencadangan":
             return "beban pencadangan yang lebih rendah" if x > 0 else "beban pencadangan yang lebih tinggi"
@@ -557,7 +562,8 @@ def summary(c: Ctx, top_watch):
         b.append("**Profitabilitas & efisiensi:** " + ", ".join(ef) + "." if ef else None)
     if c.p.idx > 0 and c.g("net_profit", 1) is not None:
         q1, q2 = c.g("net_profit", 1), c.g("net_profit", 2)
-        t_ = f"**Kuartalan:** laba {c.p.q_label} {'naik' if q1 >= 0 else 'turun'} {F.pct(q1)} QoQ"
+        t_ = (f"**Kuartalan:** laba {c.p.q_label} naik lebih dari dua kali lipat QoQ menjadi {F.money(c.v('net_profit', 4), ('net_profit', 4))}"
+              if q1 >= 1 else f"**Kuartalan:** laba {c.p.q_label} {'naik' if q1 >= 0 else 'turun'} {F.pct(q1)} QoQ")
         if q2 is not None:
             t_ += f", {'namun masih' if (q1 < 0) != (q2 < 0) else 'dan'} {'naik' if q2 >= 0 else 'turun'} {F.pct(q2)} YoY"
         b.insert(1, t_ + ".")
@@ -578,9 +584,23 @@ def watch_paragraph(c: Ctx, items):
 # ------------------------------------------------------------------ utama
 def build(table, store, note=None, wl=None):
     c = Ctx(table, store, wl)
+    if N.get("style", "highlight") == "highlight":           # format v7: Highlight -> narasi -> perhatian
+        from bot3_narrator import narrative_v7
+        title, paras = narrative_v7.build(c, wl)
+        if note:
+            pos = len(paras) - 1 if paras and paras[-1].startswith("**Hal yang perlu") else len(paras)
+            paras.insert(pos, _register_numbers(c.F, note.strip(), convert=False))
+        return title, [_polish(x) for x in paras if x], c.F
     title, paras = (_general if table["template"] == "general" else _bank)(c)
     for a in table.get("anomalies") or []:
         c.watch.append((2, 0, _register_numbers(c.F, a, convert=True)))
+    if N.get("style", "lengkap") == "ringkas":
+        paras = build_simple(c)
+        if note:
+            pos = len(paras) - 1 if paras and paras[-1].startswith("**Yang perlu dipantau") else len(paras)
+            paras.insert(pos, _register_numbers(c.F, note.strip(), convert=False))
+        title = simple_title(c, table["template"] != "general")
+        return title, [_polish(x) for x in paras if x], c.F
     ranked = sorted(dict(((t, (pr, -mat)) for pr, mat, t in c.watch)).items(), key=lambda x: x[1])
     items, fams = [], set()
     for t, _ in ranked:                       # satu fenomena = satu item (aturan C11)
@@ -856,3 +876,220 @@ def frameworks_general(c: Ctx):
         s.append(f"Interest coverage tergolong rendah di {F.mult(icr, ('r_icr', 1))}.")
         c.watch.append((1, 0, f"kemampuan membayar bunga dengan interest coverage {F.mult(icr, ('r_icr', 1))}"))
     return " ".join(s) or None
+
+
+# ================================================================== MODE RINGKAS (nasabah awam)
+def soft_lower(label: str) -> str:
+    """Huruf kecil di awal hanya untuk label gaya Indonesia ('Penjualan batubara'); label Title Case
+    berbahasa Inggris ('Heavy Equipment') dibiarkan."""
+    words = [w for w in label.split() if w[:1].isalpha() and len(w) > 3]
+    if len(words) > 1 and all(w[:1].isupper() for w in words):
+        return label
+    return label[:1].lower() + label[1:]
+
+
+def _chg(c, g, ref):
+    F = c.F
+    if g is None:
+        return None
+    if abs(g) * 100 < N.get("flat_pct", 1):
+        return f"relatif stabil dibanding {ref}"
+    if g >= 1:
+        return f"lebih dari dua kali lipat dibanding {ref}"
+    return f"{'naik' if g > 0 else 'turun'} {F.pct(g)} dibanding {ref}"
+
+
+def _line(c, label, key, ref, i=1, gi=0):
+    F = c.F
+    v = c.v(key, i)
+    if v is None:
+        return None
+    if v < 0:
+        return f"{label}: rugi {F.money(v, (key, i))}"
+    ch = _chg(c, c.g(key, gi), ref)
+    return f"{label}: {F.money(v, (key, i))}" + (f" ({ch})" if ch else "")
+
+
+def _margin(c, label, key, i0=0, i1=1):
+    a, b = c.v(key, i0), c.v(key, i1)
+    if a is None or b is None:
+        return None
+    return f"{label}: dari {c.F.level(a, (key, i0))} menjadi {c.F.level(b, (key, i1))}"
+
+
+def _bullets(title, items):
+    items = [x for x in items if x]
+    return (f"**{title}**\n" + "\n".join("• " + x for x in items)) if items else None
+
+
+def simple_title(c, bank):
+    tk, p, L = c.s["ticker"], c.p, c.L
+    g = c.g("net_profit")
+    n1, n0 = c.v("net_profit"), c.v("net_profit", 0)
+    if n1 is not None and n0 is not None and (n1 < 0) != (n0 < 0):
+        a = f"{L} Berbalik {'Laba' if n1 > 0 else 'Rugi'}"
+    elif g is None:
+        a = f"Kinerja {L}"
+    elif abs(g) * 100 < N.get("flat_pct", 1):
+        a = "Laba Relatif Stabil"
+    elif g > 0:
+        a = "Laba Naik" if g < 0.15 else "Laba Tumbuh Kuat"
+    else:
+        a = "Laba Turun" if g > -0.15 else "Laba Turun Tajam"
+    b = None
+    npq = c.g("net_profit", 1)
+    if p.idx > 0 and npq is not None and g is not None and (npq > 0.05 and g < 0):
+        b = f"Kuartal {p.q_label[:2]} Mulai Membaik"
+    elif p.idx > 0 and npq is not None and g is not None and (npq < -0.05 and g > 0):
+        b = f"Kuartal {p.q_label[:2]} Melambat"
+    elif bank and (c.g("provision") or 0) < -0.05 and (g or 0) > (c.g("nii") or 0) + 0.03:
+        b = "Ditopang Biaya Cadangan yang Lebih Rendah"
+    elif not bank:
+        etr, etr0 = c.v("r_etr"), c.v("r_etr", 0)
+        if g is not None and g > 0 and None not in (etr, etr0) and etr - etr0 >= 0.03:
+            b = "Tertahan Pajak yang Lebih Tinggi"
+    return f"{tk} {p.label}: {a}" + (f", {b}" if b else "")
+
+
+def build_simple(c):
+    F, tk, p, L, Lpy = c.F, c.s["ticker"], c.p, c.L, c.Lpy
+    bank = c.t["template"] != "general"
+    q, qprev = p.q_label, p.prev().q_label
+    np_lbl = "Laba bersih (operasi berkelanjutan)" if c.m.get("net_profit_reported") else "Laba bersih"
+    dr = direction(c.g("total_op_income" if bank else "revenue"))
+    dn = direction(c.g("net_profit"))
+    # ---------------- Ringkasan: mengikuti baris tabel highlight
+    if not bank:
+        summ = [_line(c, "Pendapatan", "revenue", Lpy), _line(c, np_lbl, "net_profit", Lpy),
+                _margin(c, "Margin laba kotor", "r_gross_profit"), _margin(c, "Margin laba operasional", "r_operating_profit"),
+                _margin(c, "Margin laba bersih", "r_net_profit")]
+    else:
+        sharia = c.t["template"] == "bank_sharia"
+        loan = "Pembiayaan" if sharia else "Kredit"
+        summ = [_line(c, np_lbl, "net_profit", Lpy),
+                _line(c, "Pendapatan margin & bagi hasil bersih" if sharia else "Pendapatan bunga bersih", "nii", Lpy),
+                _line(c, "Biaya operasional", "opex", Lpy),
+                _margin(c, "Rasio biaya terhadap pendapatan (CIR)", "r_cir"),
+                _line(c, "Biaya cadangan kerugian", "provision", Lpy)]
+        if c.v("bs_loans") is not None and c.m.get("ytd_loans") is not None:
+            summ.append(f"{loan}: {F.money(c.v('bs_loans'), ('bs_loans', 1))} ({_chg(c, c.m['ytd_loans'], 'akhir tahun lalu')})")
+        if c.v("bs_deposits") is not None and c.m.get("ytd_deposits") is not None:
+            summ.append(f"Dana nasabah: {F.money(c.v('bs_deposits'), ('bs_deposits', 1))} ({_chg(c, c.m['ytd_deposits'], 'akhir tahun lalu')})")
+    if p.idx > 0 and c.v("net_profit", 4) is not None:
+        parts = []
+        if not bank and c.v("revenue", 4) is not None:
+            g1 = c.g("revenue", 1)
+            parts.append(f"pendapatan {F.money(c.v('revenue', 4), ('revenue', 4))}" + (f" ({_chg(c, g1, qprev)})" if g1 is not None else ""))
+        g1n = c.g("net_profit", 1)
+        parts.append(f"laba bersih {F.money(c.v('net_profit', 4), ('net_profit', 4))}" + (f" ({_chg(c, g1n, qprev)})" if g1n is not None else ""))
+        summ.append(f"Kuartal {q}: " + "; ".join(parts))
+    paras = [_bullets(f"Ringkasan {L}", summ)]
+
+    # ---------------- Intinya
+    base = {("naik", "naik"): f"Kinerja {tk} membaik: pendapatan dan laba sama-sama tumbuh.",
+            ("naik", "stabil"): f"Pendapatan {tk} tumbuh, tetapi laba belum ikut naik.",
+            ("naik", "turun"): f"Pendapatan {tk} tumbuh, tetapi laba justru turun.",
+            ("stabil", "naik"): f"Pendapatan {tk} relatif stabil, namun laba berhasil tumbuh.",
+            ("stabil", "stabil"): f"Kinerja {tk} relatif stabil.",
+            ("stabil", "turun"): f"Pendapatan {tk} relatif stabil, tetapi laba turun.",
+            ("turun", "naik"): f"Meski pendapatan turun, laba {tk} tetap tumbuh.",
+            ("turun", "stabil"): f"Pendapatan {tk} turun, namun laba relatif terjaga.",
+            ("turun", "turun"): f"Kinerja {tk} melemah: pendapatan dan laba sama-sama turun."}
+    intinya = base.get((dr, dn), f"Sebagian pembanding {tk} belum tersedia pada basis yang sebanding.")
+    if bank and (c.g("provision") or 0) < -0.05 and (c.g("net_profit") or 0) > (c.g("nii") or 0) + 0.03:
+        intinya += " Kenaikan laba terutama ditopang biaya cadangan kerugian yang lebih rendah."
+    npq_g = c.g("net_profit", 1)
+    if p.idx > 0 and npq_g is not None and dn and ((npq_g > 0.05 and dn == "turun") or (npq_g < -0.05 and dn == "naik")):
+        intinya += f" Namun, kuartal {q} menunjukkan arah {'perbaikan' if npq_g > 0 else 'pelemahan'}."
+    paras.append(f"**Intinya:** {intinya}")
+
+    # ---------------- Yang perlu diketahui
+    know, watch = [], []
+    gq = (c.m.get("r_gross_profit") or {}).get("vals")
+    if not bank:
+        comps = [(r, (r["vals"][1] or 0) - (r["vals"][0] or 0)) for r in c.comps("rev_seg") if r["vals"][1] is not None]
+        ups = sorted([x for x in comps if x[1] > 0], key=lambda x: -x[1])
+        dns = sorted([x for x in comps if x[1] < 0], key=lambda x: x[1])
+
+        def nm(r):
+            return "pos lain-lain" if r["label"].lower().startswith("lainnya") else soft_lower(r["label"])
+        t = []
+        if dns:
+            t.append(_join([nm(r) for r, _ in dns[:2]]) + " melemah")
+        new = [r for r, _ in ups if r["vals"][0] in (None, 0)]
+        olds = [x for x in ups if x[0] not in new]
+        if olds:
+            t.append(f"{nm(olds[0][0])} naik {F.money(olds[0][1], how='delta')}")
+        if new:
+            t.append(f"bisnis baru {nm(new[0])} mulai menyumbang {F.money(new[0]['vals'][1], (new[0]['key'], 1))}")
+        if t:
+            know.append("**Penggerak pendapatan:** " + (t[0] + (", sementara " + _join(t[1:]) if len(t) > 1 else "")) + ".")
+        press, support = [], []
+        go, gr = c.g("opex"), c.g("revenue")
+        if go is not None and gr is not None and go > gr + 0.05 and go > 0:
+            press.append(f"beban usaha naik {F.pct(go)}")
+        etr, etr0 = c.v("r_etr"), c.v("r_etr", 0)
+        if etr is not None and etr0 is not None and abs(etr - etr0) >= 0.01:
+            (press if etr > etr0 else support).append(
+                f"tarif pajak efektif {'naik' if etr > etr0 else 'turun'} dari {F.level(etr0, ('r_etr', 0))} menjadi {F.level(etr, ('r_etr', 1))}")
+            if etr > etr0:
+                watch.append("arah tarif pajak efektif ke depan")
+        for amt, txt, known in oneoffs(c, "nonop_comp"):
+            (press if txt.startswith("beban") else support).append(f"ada {txt}")
+            watch.append(("keberlanjutan " if known else "penyebab ") + txt.split(" sebesar")[0]
+                         + ("" if known else ", karena rinciannya belum tersedia di laporan"))
+        if press:
+            know.append("**Penekan laba:** " + _join(press) + ".")
+        if support:
+            know.append("**Penopang laba:** " + _join(support) + ".")
+        if p.idx > 0 and gq and None not in (gq[3], gq[4]) and abs(gq[4] - gq[3]) >= 0.0025:
+            know.append(f"**Kuartal {q}:** margin laba kotor {'naik' if gq[4] > gq[3] else 'turun'} dari "
+                        f"{F.level(gq[3], ('r_gross_profit', 3))} menjadi {F.level(gq[4], ('r_gross_profit', 4))}.")
+            watch.insert(0, f"apakah {'perbaikan' if gq[4] > gq[3] else 'penurunan'} margin kuartal {q} berlanjut")
+        nd, nd0 = c.v("bs_net_debt"), c.v("bs_net_debt", 0)
+        if nd is not None:
+            k1 = "kas bersih" if nd < 0 else "utang bersih"
+            if nd0 is not None and (nd0 < 0) != (nd < 0):
+                tt = (f"posisi keuangan berbalik dari {'kas bersih' if nd0 < 0 else 'utang bersih'} "
+                      f"{F.money(nd0, ('bs_net_debt', 0))} menjadi {k1} {F.money(nd, ('bs_net_debt', 1))}")
+            else:
+                tt = f"perusahaan memegang {k1} sekitar {F.money(nd, ('bs_net_debt', 1))}"
+            cfo = c.v("r_cfo_np")
+            if cfo is not None and cfo > 0:
+                tt += f", dengan arus kas operasi setara {F.share(cfo)} dari laba bersih"
+            know.append("**Neraca:** " + tt + ".")
+        losers = [r for r in c.comps("seg_profit") if (r["vals"][1] or 0) < 0 and not r["label"].lower().startswith("lainnya")]
+        for r in losers[:1]:
+            watch.append(f"segmen {soft_lower(r['label'])} yang masih merugi {F.money(r['vals'][1], (r['key'], 1))}")
+    else:
+        nc, gnc = c.v("noncore_income"), c.g("noncore_income")
+        if nc is not None and gnc is not None:
+            know.append(f"**Pendapatan lain:** pendapatan di luar bisnis inti {'naik' if gnc > 0 else 'turun'} {F.pct(gnc)} "
+                        f"menjadi {F.money(nc, ('noncore_income', 1))}.")
+        go, gi = c.g("opex"), c.g("total_op_income")
+        cir, cir0 = c.v("r_cir"), c.v("r_cir", 0)
+        if go is not None and gi is not None and cir is not None and cir0 is not None:
+            rel = "lebih cepat dari" if go > gi + 0.005 else "lebih lambat dari" if go < gi - 0.005 else "sejalan dengan"
+            know.append(f"**Biaya:** biaya operasional {'naik' if go > 0 else 'turun'} {F.pct(go)}, {rel} pendapatan operasional "
+                        f"({F.pct(gi, signed=True)}), sehingga CIR {'naik' if cir > cir0 else 'turun'} dari "
+                        f"{F.level(cir0, ('r_cir', 0))} menjadi {F.level(cir, ('r_cir', 1))}.")
+            if cir > cir0 + 0.0025:
+                watch.append("apakah biaya operasional bisa lebih terkendali")
+        pv, gpv = c.v("provision"), c.g("provision")
+        if pv is not None and gpv is not None:
+            know.append(f"**Cadangan kerugian:** biaya cadangan {'naik' if gpv > 0 else 'turun'} {F.pct(gpv)} menjadi "
+                        f"{F.money(pv, ('provision', 1))}.")
+            if gpv < 0:
+                watch.insert(0, "apakah biaya cadangan kerugian bisa tetap rendah")
+        casa, ldr = c.v("r_casa"), c.v("r_ldr")
+        if casa is not None and ldr is not None:
+            know.append(f"**Pendanaan:** porsi dana murah (CASA) {F.level(casa, ('r_casa', 1))}, rasio penyaluran terhadap "
+                        f"dana nasabah {F.level(ldr, ('r_ldr', 1))}.")
+        gcc, gci = c.g("core_cost"), c.g("core_income")
+        if gcc is not None and gci is not None and gcc > gci:
+            watch.append("biaya dana yang naik lebih cepat dari pendapatan bunga")
+    paras.append(_bullets("Yang perlu diketahui", know[:4]))
+    watch = list(dict.fromkeys(watch))[:2]
+    if watch:
+        paras.append("**Yang perlu dipantau:** " + _join(watch) + ".")
+    return [x for x in paras if x]

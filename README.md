@@ -226,3 +226,37 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   bot menulis prompt ke `_Sistem/untuk_claude/`, Claude (Project + konektor Google Drive) menyimpan jawaban ke
   `_Sistem/dari_claude/`, bot memeriksa angka & link lalu mengirim. Bila tidak ada jawaban dalam `wait_hours`,
   narasi otomatis yang dikirim. Instruksi Project: `docs/instruksi_project_claude.md`.
+
+## Perubahan versi 6 (ringkas)
+
+- Mode narasi **ringkas** untuk nasabah awam (`narrative.style: "ringkas"` di `config/settings.yaml`, bawaan):
+  Ringkasan (mengikuti baris tabel highlight) → Intinya → Yang perlu diketahui (maks. 4 poin) → Yang perlu dipantau.
+  Margin ditulis "dari X% menjadi Y%". Ubah ke `"lengkap"` untuk analisis panjang.
+- Prompt Claude mengikuti gaya yang sama.
+- Perbaikan: huruf kapital nama segmen berbahasa Inggris, kalimat pajak yang terlihat bertentangan,
+  pertumbuhan > 100% ditulis nominal.
+
+## Perubahan versi 7 (format highlight + penyebab)
+
+- **Tabel gambar baru (6 kolom):** kumulatif tahun lalu | kumulatif kini | YoY | kuartal sebelumnya | kuartal kini | QoQ.
+  Kolom kuartal tersembunyi otomatis bila laporan kuartal sebelumnya belum ada.
+  - Alur laba rugi utuh: semua segmen pendapatan dan komponen beban; rincian non-operasi hanya muncul bila melonjak.
+  - Panah ▲/▼ berwarna menurut polaritas (beban naik = merah, pos netral = abu-abu); margin & rasio dalam bps.
+  - Blok hijau lembut: segmen penggerak utama, komponen yang berubah >= 15% dan >= 5% dari induknya, serta lonjakan
+    pos lain (pajak, beban usaha, pencadangan, neraca, arus kas). Aturan di `config/settings.yaml` bagian `highlight`.
+  - Neraca ringkas (YtD & QoQ) dan arus kas ringkas ikut ditampilkan. Catatan kaki: 1 baris sumber + 1 catatan penting.
+- **Excel:** sheet periode memakai format yang sama dengan gambar; rasio lengkap pindah ke sheet `Analisis`;
+  sheet `Data` dan `Validasi` tetap ada.
+- **Bukti penyebab dari catatan PDF** (`bot2_extractor/notes.py`): rekonsiliasi pajak, rincian pendapatan lain,
+  beban umum, beban pencadangan, dan pos besar arus kas investasi/pendanaan. Tabel catatan hanya dipakai bila
+  totalnya cocok dengan angka laporan laba rugi Excel (toleransi 0,5%). Untuk bank, rincian pendapatan
+  operasional lain diambil dari catatan (mis. pendapatan berbasis jasa, keuntungan surat berharga, pemulihan).
+- **Narasi format v7** (`narrative.style: "highlight"`, bawaan): Highlight → 3 paragraf narasi tanpa sub-judul yang
+  menjelaskan penyebab → katalis → Hal yang perlu diperhatikan. Pola angka: "mengalami kenaikan sebesar X% YoY
+  menjadi [nilai] di 9M26", persentase lanjutan dalam kurung bertanda (+8,0%), tanpa angka pembanding dalam kurung.
+- **Antrean narasi Claude:** prompt memuat tabel baru (★ = baris blok hijau), BUKTI PENYEBAB, dan daftar angka resmi
+  yang lebih lengkap (nilai, selisih, persen bertanda/tanpa tanda, bps). Format kecil dirapikan otomatis
+  (mis. sub-judul "Narasi" dihapus). Bila jawaban ditolak, bot membuat `KODE_PERIODE_PERBAIKAN.md` di
+  `_Sistem/untuk_claude`; cukup ketik lagi "proses antrean narasi". Setelah terkirim, file prompt dipindah ke
+  `_Sistem/untuk_claude/_selesai`. Instruksi Project terbaru: `docs/instruksi_project_claude.md`.
+- **Gerbang mutu** dilonggarkan dari 5% menjadi 10% (`learning.gate_pct`).

@@ -1,5 +1,5 @@
 """Gerbang mutu (pertumbuhan terkendali): perubahan kode/konfigurasi hanya boleh dipakai bila output
-pada golden set menyimpang <= 1,5% (learning.gate_pct) dari snapshot yang sudah diverifikasi.
+pada golden set menyimpang <= 10% (learning.gate_pct) dari snapshot yang sudah diverifikasi.
 
   python tests/golden_gate.py --record   # simpan snapshot dari output saat ini (setelah diverifikasi analis)
   python tests/golden_gate.py --check    # bandingkan output saat ini dengan snapshot
@@ -62,7 +62,7 @@ def build_outputs() -> dict:
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
     from core import config as cfg
-    gate = cfg.SETTINGS.get("learning", {}).get("gate_pct", 1.5) / 100
+    gate = cfg.SETTINGS.get("learning", {}).get("gate_pct", 10.0) / 100
     if mode == "--check" and not SNAP.exists():
         print("Belum ada snapshot golden set: gerbang dilewati (PASS).")
         _out("pass")

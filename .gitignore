@@ -7,3 +7,4 @@ scripts/credentials.json
 local_drive/
 __pycache__/
 *.pyc
+tests/fixtures/

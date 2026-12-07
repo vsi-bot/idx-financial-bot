@@ -296,6 +296,10 @@ DEBT_WORDS = ("bank loans", "bonds payable", "other borrowings", "lease liabilit
 
 
 def _balance_general(o: Out, bs):
+    o.put_row("bs_cur_assets", _find(bs, "Total current assets"))
+    o.put_row("bs_noncur_assets", _find(bs, "Total non-current assets"))
+    o.put_row("bs_cur_liab", _find(bs, "Total current liabilities"))
+    o.put_row("bs_noncur_liab", _find(bs, "Total non-current liabilities"))
     o.put_row("bs_total_assets", _find(bs, "Total assets"))
     o.put_row("bs_total_liab", _find(bs, "Total liabilities"))
     o.put_row("bs_equity_parent", _find(bs, "Total equity attributable to equity owners of parent entity"))
@@ -400,6 +404,8 @@ def _bank(wb, o: Out, isr, bs):
 
     # neraca bank
     o.put_row("bs_total_assets", _find(bs, "Total assets"))
+    o.put_row("bs_total_liab", _find(bs, "Total liabilities"))
+    o.put_row("bs_syirkah", _find(bs, "Total temporary syirkah funds"))
     o.put_row("bs_equity_parent", _find(bs, "Total equity attributable to equity owners of parent entity"))
     o.put_row("bs_equity", _find(bs, "Total equity"))
     liab = False
@@ -433,6 +439,25 @@ def _bank(wb, o: Out, isr, bs):
     return True
 
 
+def _cf_sections(cf, factor):
+    """Baris rinci arus kas investasi & pendanaan (untuk menjelaskan penyebab, mis. hasil penjualan entitas)."""
+    out, sec = {"investing": [], "financing": []}, None
+    for r in cf:
+        en = r["en"].lower()
+        if "operating activities" in en and ("total" in en or en.startswith("net cash")):
+            sec = "investing"
+            continue
+        if "investing activities" in en and ("total" in en or en.startswith("net cash")):
+            sec = "financing"
+            continue
+        if "financing activities" in en and ("total" in en or en.startswith("net cash")):
+            break
+        if sec and not en.startswith(("total", "cash flows from")):
+            out[sec].append({"id": r["id"], "en": r["en"], "cur": None if r["cur"] is None else r["cur"] * factor,
+                             "prior": None if r["prior"] is None else r["prior"] * factor})
+    return out
+
+
 # ------------------------------------------------------------------ utama
 def parse(path) -> dict:
     meta = read_meta(path)
@@ -446,6 +471,15 @@ def parse(path) -> dict:
     o.put_row("cf_cfo", _fk(cf, "cfo"))
     o.put_row("cf_capex", _fk(cf, "capex"), abs)
     o.put_row("cf_dna", _fk(cf, "dna"), abs)
+    for key, words in (("cf_cfi", "investing"), ("cf_cff", "financing")):
+        o.put_row(key, _find(cf, f"Total net cash flows received from (used in) {words} activities",
+                             f"Net cash flows received from (used in) {words} activities",
+                             f"Net cash flows provided from (used in) {words} activities"))
+    o.put_row("cf_netchg", _find(cf, "Total net increase (decrease) in cash and cash equivalents",
+                                 "Net increase (decrease) in cash and cash equivalents"))
+    o.put_row("cf_end_cash", _find(cf, "Cash and cash equivalents cash flows, end of the period",
+                                   "Cash and cash equivalents, end of the period"))
+    cf_lines = _cf_sections(cf, o.f)
     for key, item in (("bs_receivables", "receivables"), ("bs_inventories", "inventories"), ("bs_payables", "payables")):
         frags = [_n(x) for x in LINE_ITEMS.get(item, {}).get("contains", [])]
         tot = {"cur": None, "prior": None}
@@ -465,10 +499,10 @@ def parse(path) -> dict:
     p: Period = meta["period"]
     return {
         "ticker": meta["ticker"], "name": meta["name"], "period": p.key,
-        "currency": meta["currency"], "template": template,
+        "currency": meta["currency"], "template": template, "factor": meta["factor"],
         "industry": meta["industry"], "subsector": meta["subsector"], "audit": meta["audit"],
         "fiscal_ok": meta["fiscal_ok"],
-        "cur": o.cur, "prior": o.prior, "diag": getattr(o, "diag", None),
+        "cur": o.cur, "prior": o.prior, "diag": getattr(o, "diag", None), "cf_lines": cf_lines,
         # pembanding laba rugi = periode sama tahun lalu; pembanding neraca = akhir tahun lalu
         "prior_is_period": Period(p.year - 1, p.idx).key,
         "prior_bs_period": Period(p.year - 1, 3).key,

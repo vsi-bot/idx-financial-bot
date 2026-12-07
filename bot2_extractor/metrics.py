@@ -485,7 +485,9 @@ def build(store: dict, period: Period) -> dict:
             untranslated.append(f"label belum diterjemahkan: '{r['label']}' -> '{r['label_en']}'")
     cols = [period.same_last_year().cum_label, period.cum_label, period.same_last_year().q_label,
             period.prev().q_label, period.q_label]
-    return {"rows": rows, "m": m, "cols": cols, "unit": unit, "period": period, "template": tpl,
+    from bot2_extractor.view import build_view
+    view = build_view(c, m, rows, store, period, (store["periods"].get(period.key) or {}).get("evidence"))
+    return {"view": view, "evidence": (store["periods"].get(period.key) or {}).get("evidence") or {},"rows": rows, "m": m, "cols": cols, "unit": unit, "period": period, "template": tpl,
             "q_available": m["net_profit"]["vals"][4] is not None, "decimals": DEC,
             "untranslated": untranslated, **checks}
 

@@ -50,6 +50,7 @@ theme:
   header_growth: "8B0000"   # latar header kolom YoY/QoQ
   growth_fill: "FDECEC"     # latar sel kolom YoY/QoQ
   section_text: "C00000"    # warna judul bagian
+  highlight: "E2F0D9"       # blok hijau lembut: penggerak utama / perubahan signifikan
 
 table:
   max_groups: 4             # maksimal kelompok per pos, sisanya digabung ke "Lainnya"
@@ -69,6 +70,8 @@ inbox:
   max_files_per_run: 60       # sisa file diproses pada putaran berikutnya
 
 narrative:
+  style: "highlight"          # "highlight" = format v7 (Highlight -> narasi penyebab -> Hal yang perlu diperhatikan)
+                              # "ringkas" = format v6 (poin singkat); "lengkap" = analisis panjang
   flat_pct: 1                 # |x| < 1%  -> stabil
   thin_pct: 5                 # 1-5%      -> tipis/moderat
   solid_pct: 15               # 5-15%     -> solid; > 15% -> kuat
@@ -107,12 +110,12 @@ frameworks:
   cfo_to_profit_warn: 0.7     # arus kas operasi / laba < 0,7 -> watch item
   wc_days_change: 10          # perubahan hari modal kerja > 10 hari -> dinarasikan
 learning:
-  gate_pct: 5.0               # perubahan baru hanya diadopsi bila penyimpangan <= 5% terhadap golden set
+  gate_pct: 10.0              # perubahan baru hanya diadopsi bila penyimpangan <= 10% terhadap golden set
   recurring_min_quarters: 3   # pos muncul >= 3 dari 4 kuartal terakhir -> dianggap rutin (bukan one-off)
 
 claude_manual:
   # Emiten yang narasinya ditulis Claude lewat chat (semi-manual, langganan Team).
-  # Kosongkan untuk mematikan. "ALL" = semua emiten.
+  # [] = fitur MATI.  ["ALL"] = semua emiten.  ["BBCA", "BBRI"] = emiten tertentu.
   tickers: [ALL]
   wait_hours: 4               # bila narasi Claude belum masuk dalam 4 jam, narasi otomatis dikirim
   prompt_folder: "untuk_claude"
@@ -127,3 +130,17 @@ catalysts:
                       penghargaan, tender, groundbreaking, smelter, hilirisasi, stock split]
   negative_keywords: [rugi, turun, anjlok, gugatan, sanksi, suspensi, gagal bayar, pailit, pkpu, penyelidikan, korupsi,
                       kebakaran, mogok, delisting, denda, merosot, melemah]
+
+highlight:
+  # Aturan blok hijau di tabel gambar & Excel (lihat bot2_extractor/view.py)
+  comp_growth_pct: 15         # komponen beban/pendapatan: berubah >= 15% ...
+  comp_share_pct: 5           # ... dan nilainya >= 5% dari pos induknya
+  main_exp_growth_pct: 15     # pos beban utama (beban usaha, pajak, pencadangan) berubah >= 15%
+  nonop_growth_pct: 30        # pos non-operasi berubah >= 30% ...
+  nonop_share_pbt_pct: 5      # ... dan nilainya >= 5% laba sebelum pajak (rinciannya baru ditampilkan bila melonjak)
+  ratio_bps: 300              # tarif pajak efektif / CIR / cost of credit berubah >= 300 bps
+  bs_ytd_pct: 30              # pos neraca berubah >= 30% YtD
+  bs_qoq_pct: 15              # atau >= 15% QoQ
+  cf_growth_pct: 50           # arus kas berubah >= 50% atau berbalik arah (dan >= 25% dari arus kas operasi)
+  cf_min_share_cfo: 0.25
+  use_qoq: true               # lonjakan yang hanya terlihat di QoQ juga diberi blok hijau

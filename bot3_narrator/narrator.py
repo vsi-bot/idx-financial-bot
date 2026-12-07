@@ -112,7 +112,8 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
         if ctext:
             ctext = narrative._register_numbers(facts, ctext, convert=False)
             last = paras[-1] if paras else ""
-            pos = len(paras) - 1 if last.startswith(("Hal yang", "Ke depan", "Fokus pemantauan")) else len(paras)
+            pos = len(paras) - 1 if last.startswith(("Hal yang", "Ke depan", "Fokus pemantauan", "**Yang perlu dipantau",
+                                                                "**Hal yang perlu")) else len(paras)
             paras.insert(pos, ctext)
         bad = check(paras, facts)
         if bad:
@@ -138,7 +139,7 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             from datetime import datetime, timedelta, timezone
             from core.sysfiles import style_replacements
             prompt = cmn.build_prompt(ticker, data.get("name", ticker), P, table, facts, title, paras, cat_items,
-                                      list(style_replacements().keys()))
+                                      list(style_replacements().keys()))   # juga mendaftarkan angka tabel & bukti
             pf_ = cfg.WORK_DIR / f"{ticker}_{P.label}.md"
             pf_.write_text(prompt, encoding="utf-8")
             st.upload(pf_, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), pf_.name, "text/markdown")
@@ -210,6 +211,11 @@ def send_outbox() -> int:
                           "fix": "cek GitHub Secret DISCORD_WEBHOOK_URL (webhook masih aktif?); laporan dicoba ulang otomatis"})
             failed_send = True
             continue
+        if item.get("_move_answer"):
+            a_id, a_dest, a_src = item.pop("_move_answer")
+            st.move(a_id, a_dest, a_src)
+        if item.get("await_claude_until"):
+            _archive_prompts(st, item)
         data = store.load(item["ticker"])
         pk = item["period"]
         if pk not in data["narrated"]:
@@ -245,6 +251,20 @@ def send_outbox() -> int:
     return n
 
 
+def _archive_prompts(st, item):
+    """Setelah terkirim, file prompt & perbaikan dipindah ke untuk_claude/_selesai agar tidak dikerjakan ulang Claude."""
+    from bot3_narrator import claude_manual as cmn
+    try:
+        label = Period.parse_key(item["period"]).label
+        folder = st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}")
+        done = st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}/_selesai")
+        for f in st.list(folder):
+            if not f["is_folder"] and f["name"].upper().startswith(f"{item['ticker']}_{label}".upper()):
+                st.move(f["id"], done, folder)
+    except Exception as e:  # pragma: no cover
+        log.warning("Arsip prompt Claude gagal: %s", e)
+
+
 def _claude_answer(st, item, holds):
     """Pakai jawaban Claude bila sudah ada & lolos cek; tunggu bila belum lewat batas waktu; selain itu narasi otomatis."""
     from datetime import datetime, timezone
@@ -264,12 +284,19 @@ def _claude_answer(st, item, holds):
                 paras.insert(len(paras) - 1 if len(paras) > 1 else len(paras), "**Potensi katalis positif:**\n" + cats)
             item["title"], item["paragraphs"] = title, paras
             item["footer"] = item["footer"] + " | Narasi: Claude"
-            st.move(ans["id"], used, folder)
+            item["_move_answer"] = (ans["id"], used, folder)   # dipindah SETELAH pesan Discord terkirim
             activity.add(f"{item['ticker']} {label}: narasi Claude lolos cek dan dipakai.", "ok")
             return "use"
         holds.append({"type": "hold", "ticker": item["ticker"], "period": label,
                       "reason": "jawaban Claude ditolak: " + "; ".join(bad[:4]),
-                      "fix": "minta Claude memperbaiki sesuai ATURAN WAJIB di file prompt, simpan ulang dengan nama yang sama"})
+                      "fix": "ketik lagi 'proses antrean narasi' di Claude: file PERBAIKAN sudah disiapkan di _Sistem/untuk_claude"})
+        try:                                     # umpan balik otomatis agar Claude bisa memperbaiki di putaran berikutnya
+            fb = cfg.WORK_DIR / f"{item['ticker']}_{label}_PERBAIKAN.md"
+            fb.write_text(cmn.feedback_prompt(item["ticker"], label, bad, local.read_text(encoding="utf-8")), encoding="utf-8")
+            st.upload(fb, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), fb.name,
+                      "text/markdown")
+        except Exception as e:  # pragma: no cover
+            log.warning("File perbaikan Claude gagal dibuat: %s", e)
         st.move(ans["id"], used, folder, new_name="DITOLAK_" + ans["name"])
     if not expired:
         return "wait"

@@ -95,9 +95,12 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
             pol = 0
         elif prefix == "nonop_comp" and any(w in r["label"].lower() for w in ("beban", "cost", "expense", "rugi")):
             pol = -1
+        if key == "np_nci" and all(x is None or abs(rnd(x) or 0) < 1 for x in v):
+            continue                                         # kepentingan nonpengendali tidak material
         kind = "total" if key == "net_profit" else ("comp" if r["kind"] == "comp" else "main")
-        label = "Net Profit" if key == "net_profit" and not m.get("_has_nci") else r.get("label_en", r["label"])
-        if key == "net_profit" and m.get("_has_nci"):
+        nci_mat = any(abs(rnd(x) or 0) >= 1 for x in _pick((m.get("np_nci") or {}).get("vals", [None] * 5)))
+        label = "Net Profit" if key == "net_profit" and not nci_mat else r.get("label_en", r["label"])
+        if key == "net_profit" and nci_mat:
             label = "Net Profit (attributable to parent)"
         row = {"kind": kind, "label_en": label, "label": r["label"], "key": key, "fmt": "num", "vals": v,
                "growth": g, "pol": pol, "hl": False, "why": None, "parent": parent.get("key") if parent and
@@ -136,11 +139,13 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
                     break
         else:
             share_base = abs(pv[1] or 0) or 1
+            pg0, pg1 = num_g(par["growth"][0]) or 0.0, num_g(par["growth"][1]) or 0.0
             for x in comps:
                 share = abs(x["vals"][1] or 0) / share_base
                 g0, g1 = num_g(x["growth"][0]), num_g(x["growth"][1])
-                big = (g0 is not None and abs(g0) * 100 >= H["comp_growth_pct"]) or \
-                      (H["use_qoq"] and g1 is not None and abs(g1) * 100 >= H["comp_growth_pct"])
+                # signifikan = menyimpang jauh dari pertumbuhan pos induknya (bukan sekadar ikut tumbuh)
+                big = (g0 is not None and abs(g0 - pg0) * 100 >= H["comp_growth_pct"]) or \
+                      (H["use_qoq"] and g1 is not None and abs(g1 - pg1) * 100 >= H["comp_growth_pct"])
                 if big and share * 100 >= H["comp_share_pct"]:
                     x["hl"], x["why"] = True, "component"
     for row in out:
@@ -149,7 +154,12 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
         g0, g1 = num_g(row["growth"][0]), num_g(row["growth"][1])
         if row["key"] in EXP_MAIN and row["key"] not in ("cogs", "core_cost"):
             thr = H["main_exp_growth_pct"]
-            if (g0 is not None and abs(g0) * 100 >= thr) or (H["use_qoq"] and g1 is not None and abs(g1) * 100 >= thr):
+            ref = {"tax": "pbt", "opex": "total_op_income" if bank else "revenue",
+                   "selling_exp": "revenue", "ga_exp": "revenue"}.get(row["key"])
+            rg = (m.get(ref) or {}).get("growth", [None, None, None]) if ref else [None, None, None]
+            r0, r1 = num_g(rg[0]) or 0.0, num_g(rg[1]) or 0.0
+            if (g0 is not None and abs(g0 - r0) * 100 >= thr) or \
+                    (H["use_qoq"] and g1 is not None and abs(g1 - r1) * 100 >= thr):
                 row["hl"], row["why"] = True, "spike"
         elif row["key"] in ("non_operating", "other_op_net"):
             big = (g0 is not None and abs(g0) * 100 >= H["nonop_growth_pct"]) or row["growth"][0] == "nm"

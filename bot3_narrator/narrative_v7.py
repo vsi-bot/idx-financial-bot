@@ -183,7 +183,7 @@ class V7:
         F, out = self.F, []
         np_lbl = "Laba bersih"
         if not self.bank:
-            drivers = [r for r in self.vrows("rev_seg") if r.get("hl")]
+            drivers = [r for r in self.vrows("rev_seg") if r.get("hl") and self.name(r) != "pos lain-lain"]
             why = ""
             if drivers:
                 parts = [("mulai masuknya pendapatan dari " if r["growth"][0] == "new" else "") + self.name(r)
@@ -235,8 +235,9 @@ class V7:
             d = [x for x in tax.get("drivers", []) if x["one_off"]]
             if d:
                 why = f", terutama karena {soft_lower(d[0]['label_id'])} sebesar {F.money(d[0]['cur'], how='note')}"
-            etr = _say(lambda: f", sehingga tarif pajak efektif naik dari {F.level(self.v('r_etr', 0), ('r_etr', 0))} "
-                               f"menjadi {F.level(self.v('r_etr'), ('r_etr', 1))}") or ""
+            etr = _say(lambda: f", sehingga tarif pajak efektif "
+                               f"{'naik' if self.v('r_etr') > self.v('r_etr', 0) else 'turun'} dari "
+                               f"{F.level(self.v('r_etr', 0), ('r_etr', 0))} menjadi {F.level(self.v('r_etr'), ('r_etr', 1))}") or ""
             return _say(lambda: self.full("Beban pajak", "tax") + (why or etr) + ".")
         for key, lbl in (("opex", "Beban usaha"), ("non_operating", "Pos non-operasi")):
             r = self.vrow(key)
@@ -320,9 +321,9 @@ class V7:
             s.append(f"{self.comp_phrase(up[0])[:1].upper()}{self.comp_phrase(up[0])[1:]}, tetapi sebagian besar tertutup oleh "
                      + " dan ".join(self.comp_phrase(r, rel=True) for r in dn[:2]) + ".")
         elif up:
-            s.append("Kenaikan terutama dari " + " dan ".join(self.comp_phrase(r) for r in up[:2]) + ".")
+            s.append("Kenaikan terutama dari " + " dan ".join(self.comp_phrase(r, rel=True) for r in up[:2]) + ".")
         elif dn:
-            s.append("Penurunan terutama dari " + " dan ".join(self.comp_phrase(r) for r in dn[:2]) + ".")
+            s.append("Penurunan terutama dari " + " dan ".join(self.comp_phrase(r, rel=True) for r in dn[:2]) + ".")
         gm = _say(lambda: f"margin laba kotor {'melebar' if self.v('r_gross_profit') > self.v('r_gross_profit', 0) else 'menyempit'} "
                           f"menjadi {F.level(self.v('r_gross_profit'), ('r_gross_profit', 1))} "
                           f"({F.bps(dbps(self.v('r_gross_profit', 0), self.v('r_gross_profit')))})")
@@ -365,8 +366,10 @@ class V7:
             self.watch.append((0, f"Beban pajak sekali terjadi tidak berulang; tanpa pos tersebut tarif pajak efektif "
                                   f"sekitar {F.level(ex)}, sehingga laba periode berikutnya berpotensi tidak lagi "
                                   f"tertekan pajak setinggi ini."))
-        elif self.v("r_etr") is not None and self.v("r_etr", 0) is not None:
-            self.watch.append((1, "Arah tarif pajak efektif ke depan, yang naik dari "
+        elif self.v("r_etr") is not None and self.v("r_etr", 0) is not None and \
+                abs(self.v("r_etr") - self.v("r_etr", 0)) >= 0.02:
+            self.watch.append((1, "Arah tarif pajak efektif ke depan, yang "
+                                  f"{'naik' if self.v('r_etr') > self.v('r_etr', 0) else 'turun'} dari "
                                   f"{F.level(self.v('r_etr', 0), ('r_etr', 0))} menjadi {F.level(self.v('r_etr'), ('r_etr', 1))}."))
         return s
 
@@ -409,7 +412,7 @@ class V7:
                 s.append(first)
                 if not self.bank:
                     rv = _say(lambda: self.short("Pendapatan kuartalan", "revenue", gi=1, i=4))
-                    gm = _say(lambda: self.margin("margin laba kotor", "r_gross_profit", 3, 4, self.qprev, self.q))
+                    gm = _say(lambda: self.margin("Margin laba kotor kuartalan", "r_gross_profit", 3, 4, self.qprev, self.q))
                     s += [x + "." for x in (rv, gm) if x]
                 else:
                     for key, lbl in (("noncore_income", "Pendapatan operasional lain"), ("provision", "beban pencadangan"),

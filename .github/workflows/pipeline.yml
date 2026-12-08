@@ -19,6 +19,10 @@ on:
         description: "Periode yang dikirim ulang bersama 'force' (mis. 3Q26)"
         required: false
         default: ""
+      tunggu_claude:
+        description: "Untuk emiten di atas: jangan kirim narasi otomatis, tunggu olahan 'proses antrean narasi' (maks. 5 hari)"
+        type: boolean
+        default: false
       force_scrape:
         description: "Paksa scraper IDX jalan sekarang (hanya jika scraper diaktifkan)"
         type: boolean
@@ -110,6 +114,8 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python main.py process --tickers ${{ matrix.ticker }} ${{ inputs.force && '--force' || '' }} --periods "${{ inputs.periods }}"
+        env:
+          CLAUDE_WAIT_DAYS: ${{ inputs.tunggu_claude && '5' || '0' }}
 
   send:
     name: Bot 3 - Kirim ke Discord (berurutan per emiten)

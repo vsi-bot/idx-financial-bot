@@ -91,7 +91,8 @@ oneoff:
     ASII: ["Bagian laba entitas asosiasi/ventura"]
     BBRI: ["Pemulihan aset dihapusbukukan"]
 review:
-  auto_ok_templates: ["general", "bank", "bank_sharia"]   # selain ini: tahan untuk ditinjau sekali
+  auto_ok_templates: ["general", "bank", "bank_sharia"]
+  auto_ok_if_valid: true      # industri/template baru langsung terbit bila validasi tabel PASS/WARN (ditahan hanya bila FAIL)
 
 growth:
   near_zero_pct: 1            # |basis| < 1% dari pos induk -> n.m.

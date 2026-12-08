@@ -153,3 +153,8 @@ highlight:
   cf_growth_pct: 50           # arus kas berubah >= 50% atau berbalik arah (dan >= 25% dari arus kas operasi)
   cf_min_share_cfo: 0.25
   use_qoq: true               # lonjakan yang hanya terlihat di QoQ juga diberi blok hijau
+
+market:
+  # Harga saham harian (GetStockSummary-YYYYMMDD.json) dari folder Drive pengguna: HANYA DIBACA.
+  # ID folder disimpan di GitHub Secret MARKET_FOLDER_ID.
+  max_new_files_per_run: 60

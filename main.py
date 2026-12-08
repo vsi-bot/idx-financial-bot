@@ -29,6 +29,13 @@ def cmd_collect(args):
     from bot1_collector import collector
     from bot3_narrator import narrator
     changed = set(collector.run(scrape_allowed=not args.no_scrape))
+    try:                                          # data pasar harian (PBV): sekali per run, sebelum proses paralel
+        from core import market
+        from core.storage import get_storage
+        from core.sysfiles import watchlist
+        market.sync(get_storage(), list(watchlist().keys()))
+    except Exception as e:
+        print("Data pasar dilewati:", e)
     extra = {t.strip().upper() for t in (args.extra or "").split(",") if t.strip()}
     tickers = sorted(changed | extra)
     print("Emiten untuk diproses:", tickers or "(tidak ada)")

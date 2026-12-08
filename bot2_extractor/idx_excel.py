@@ -87,7 +87,38 @@ def read_meta(path) -> dict:
         "subsector": str(info.get("Subsector", "")),
         "audit": str(info.get("Type of report on financial statements", "")),
         "fiscal_ok": not (isinstance(start, date) and start.month != 1),   # tahun buku Januari-Desember
+        "release_date": _date_str(info.get("Date Of Board Of Directors' Statement Letter"))
+        or _date_str(info.get("Date of auditor's opinion or result of review report")),
+        "fx_rate": _num_or_none(info.get("Conversion rate at reporting date if presentation currency is other than rupiah")),
     }
+
+
+def _date_str(v):
+    """Tanggal surat pernyataan direksi = perkiraan tanggal laporan dipublikasikan (untuk PBV tanpa melihat ke depan)."""
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, str) and len(v) >= 10:
+        try:
+            return datetime.strptime(v[:10], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def _num_or_none(v):
+    if isinstance(v, (int, float)):
+        return float(v) if v else None
+    if isinstance(v, str):
+        t = v.replace("Rp", "").replace(" ", "")
+        t = t.replace(".", "").replace(",", ".") if t.count(",") == 1 and t.count(".") >= 1 else t.replace(",", "")
+        try:
+            x = float(t)
+            return x if x > 0 else None
+        except ValueError:
+            return None
+    return None
 
 
 # ------------------------------------------------------------- statements
@@ -514,6 +545,7 @@ def parse(path) -> dict:
     return {
         "ticker": meta["ticker"], "name": meta["name"], "period": p.key,
         "currency": meta["currency"], "template": template, "factor": meta["factor"],
+        "release_date": meta.get("release_date"), "fx_rate": meta.get("fx_rate"),
         "industry": meta["industry"], "subsector": meta["subsector"], "audit": meta["audit"],
         "fiscal_ok": meta["fiscal_ok"],
         "cur": o.cur, "prior": o.prior, "diag": getattr(o, "diag", None), "cf_lines": cf_lines,

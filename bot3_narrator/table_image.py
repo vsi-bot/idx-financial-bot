@@ -22,7 +22,7 @@ GREEN_BG = "#" + _T.get("highlight", "E2F0D9")
 GOOD, BAD, NEUTRAL = "#2E7D32", "#C00000", "#7F7F7F"
 BOOST = float(_cfg.SETTINGS.get("table", {}).get("font_boost_pt", 4))   # huruf & angka diperbesar (pt)
 K = (8.1 + BOOST) / 8.1
-FOOT = 6.4 + BOOST + float(_cfg.SETTINGS.get("table", {}).get("footnote_boost_pt", 7))  # catatan kaki                                                 # skala tata letak mengikuti ukuran huruf
+FOOT = (7.5 + BOOST) * float(_cfg.SETTINGS.get("table", {}).get("footnote_scale", 1.0))  # ikut ukuran huruf tabel  # catatan kaki                                                 # skala tata letak mengikuti ukuran huruf
 SOURCE = "Source: Company (IDX), processed by Victoria Sekuritas Indonesia | Green rows = main drivers / significant changes"
 
 
@@ -80,7 +80,8 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     heads = [f"{company} - {ticker}.IJ", cols[0], cols[1], "YoY"] + ([cols[2], cols[3], "QoQ"] if q else [])
     # Lebar kolom mengikuti panjang teks (bukan ikut diperbesar), supaya saat gambar dikecilkan ke lebar layar
     # (Discord/HP) huruf tetap besar & terbaca tanpa zoom.
-    cw = 0.56 * (8.1 + BOOST) / 72                              # perkiraan lebar 1 huruf (inci)
+    WF = float(_cfg.SETTINGS.get("table", {}).get("width_factor", 1.3))   # ruang lega: gambar lebih lebar
+    cw = 0.56 * (8.1 + BOOST) / 72 * WF                             # perkiraan lebar 1 huruf (inci)
     LAB = int(_cfg.SETTINGS.get("table", {}).get("label_chars", 37))
     nums = [_val(x, r["fmt"], scale, dec) for r in rows if r["kind"] != "sec" for x in r["vals"]]
     ncol = max(7, max((len(t) for t in nums), default=7)) + 1.6
@@ -91,7 +92,14 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     row_h, head_h = 0.235 * K, 0.38 * K
     W = sum(widths)
     import textwrap
-    raw = [SOURCE] + [n for n in [view.get("pbv_note"), view.get("note")] if n]
+    # catatan kaki ditandai bintang: baris yang dirujuk diberi *, ** dst. dan catatan di bawah memakai tanda sama
+    marks, raw = {}, [SOURCE]
+    for key, n in (("pbv", view.get("pbv_note")), (view.get("note_key"), view.get("note"))):
+        if n:
+            star = "*" * (len(raw))
+            if key:
+                marks[key] = star
+            raw.append(f"{star} {n}")
     W0 = sum(widths)
     per_line = max(40, int(W0 * 72 / (FOOT * 0.52)))         # perkiraan jumlah huruf per baris
     foot = []
@@ -108,7 +116,7 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     xs = [sum(widths[:i]) for i in range(len(widths))]
     for j, h in enumerate(heads):
         ax.add_patch(Rectangle((xs[j], 0), widths[j], head_h, color=DARK if j in gcols else RED, lw=0))
-        lim = int(lcol * 0.86)                                 # judul tebal & lebih besar: ticker selalu terlihat
+        lim = int(lcol * WF * 0.86)                                 # judul tebal & lebih besar: ticker selalu terlihat
         tail = f" - {ticker}.IJ"
         title = h if j or len(h) <= lim else company[:max(4, lim - len(tail) - 1)].rstrip() + "…" + tail
         ax.text(xs[j] + (0.08 * K if j == 0 else widths[j] / 2), head_h / 2, title, va="center",
@@ -128,8 +136,9 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
         fs = (7.5 if comp else 8.1) + BOOST
         fw = "bold" if bold else "normal"
         lab = r["label_en"].replace("(attributable to parent)", "(to parent)").replace("Pre-Provision Operating Profit (PPOP)", "Pre-Provision Op. Profit (PPOP)")
-        lim = int(lcol - (3 if comp else 1.5))
-        lab = lab if len(lab) <= lim else lab[:lim - 1].rstrip() + "…"
+        star = marks.get(r.get("key"), "")
+        lim = int(lcol * WF - (4 if comp else 2)) - len(star)
+        lab = (lab if len(lab) <= lim else lab[:lim - 1].rstrip() + "…") + star
         ax.text((0.34 if comp else 0.14) * K, y + row_h / 2, lab, fontsize=fs, color=col, va="center", fontweight=fw)
         v = r["vals"]
         cells = [(1, _val(v[0], r["fmt"], scale, dec)), (2, _val(v[1], r["fmt"], scale, dec))]

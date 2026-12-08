@@ -268,7 +268,8 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
                for r in out if r["kind"] != "sec" and r.get("key") in ("revenue", "core_income", "net_profit"))
     cols = [period.same_last_year().cum_label, period.cum_label, period.prev().q_label, period.q_label]
     return {"rows": out, "cols": cols, "q_available": q_ok, "decimals": DEC, "scale": SC, "unit": unit,
-            "note": _important_note(out, m, c, store, evidence, cols), "pbv_note": pbv_note}
+            "note": (nt := _important_note(out, m, c, store, evidence, cols))[0], "note_key": nt[1],
+            "pbv_note": pbv_note}
 
 
 def _important_note(out, m, c, store, ev, cols):
@@ -281,12 +282,12 @@ def _important_note(out, m, c, store, ev, cols):
         d = next((x for x in tax["drivers"] if x["one_off"]), None)
         if d:
             return (f"Tax includes {sym}{tax['oneoff_tax'] / SC:,.1f} {unit} one-off ({d['label_en'][:60]}); "
-                    f"ETR excl. this item: {tax['etr_ex_oneoff'] * 100:.1f}%.")
-    new = [r["label_en"] for r in out if r.get("growth") and r["growth"][0] == "new"]
+                    f"ETR excl. this item: {tax['etr_ex_oneoff'] * 100:.1f}%.", "tax")
+    new = [r for r in out if r.get("growth") and r["growth"][0] == "new"]
     if new:
-        return f"{new[0]} is a new segment (no {cols[0]} base)."
+        return f"{new[0]['label_en']} is a new segment (no {cols[0]} base).", new[0].get("key")
     if c.restated:
-        return "Prior-year quarterly figures are not comparable due to restatement by the company."
+        return "Prior-year quarterly figures are not comparable due to restatement by the company.", None
     if m.get("net_profit_reported"):
-        return "Net profit shown excludes discontinued operations."
-    return None
+        return "Net profit shown excludes discontinued operations.", "net_profit"
+    return None, None

@@ -72,7 +72,9 @@ def sync(st, tickers: list[str]) -> dict:
             local.unlink()
         except OSError:
             pass
-    if new:
+    before = len(cache.get("jisdor", {}))
+    fetch_jisdor(cache)
+    if new or len(cache.get("jisdor", {})) != before:
         st.write_json(cfg.FOLDERS["system"], CACHE, cache)
         log.info("Data pasar: %d file harian baru dibaca (read-only).", len(new))
     return cache
@@ -95,7 +97,7 @@ def _available_period(store, day: str):
     return best
 
 
-def pbv_on(store, day: str, close: float, shares: float) -> dict:
+def pbv_on(store, day: str, close: float, shares: float, jisdor: dict | None = None) -> dict:
     """PBV pada satu tanggal harga. Mengembalikan komponen rumus agar bisa ditelusuri di spreadsheet."""
     out = {"date": day, "close": close, "shares": shares, "period": None, "equity": None, "fx": None,
            "bvps": None, "pbv": None, "reason": None}
@@ -105,13 +107,17 @@ def pbv_on(store, day: str, close: float, shares: float) -> dict:
         return out
     pk, e, eq = av
     out["period"], out["equity"] = pk, eq
-    fx = 1.0
+    fx, src = 1.0, None
     if (store.get("currency") or "IDR") != "IDR":
-        fx = e.get("fx")
+        fx, src = e.get("fx"), "laporan keuangan"
+        if not fx:                                   # laporan tidak mencantumkan kurs -> JISDOR BI di tanggal harga
+            jd = jisdor_on(day, jisdor)
+            if jd:
+                fx, src = jd[1], f"JISDOR {jd[0]}"
         if not fx:
-            out["reason"] = "laporan keuangan tidak mencantumkan kurs"
+            out["reason"] = "kurs tidak tersedia (laporan & JISDOR)"
             return out
-    out["fx"] = fx
+    out["fx"], out["fx_source"] = fx, src
     bvps = eq * fx / shares if shares else None
     out["bvps"] = bvps
     out["pbv"] = close / bvps if bvps and bvps > 0 else None
@@ -126,7 +132,8 @@ def attach(store, cache: dict) -> None:
     if not px:
         store.pop("market", None)
         return
-    hist = [pbv_on(store, d, v[0], v[1]) for d, v in sorted(px.items())]
+    jd = cache.get("jisdor") or {}
+    hist = [pbv_on(store, d, v[0], v[1], jd) for d, v in sorted(px.items())]
     store["market"] = {"latest": hist[-1], "hist": hist}
 
 
@@ -157,3 +164,46 @@ def fx_from_pdf(pdf_path, max_pages: int = 200):
     except Exception as e:  # pragma: no cover
         log.info("Kurs dari PDF tidak terbaca: %s", e)
     return None
+
+
+# ------------------------------------------------------------------ JISDOR (kurs referensi Bank Indonesia)
+JISDOR_URL = "https://www.bi.go.id/en/statistik/informasi-kurs/jisdor/default.aspx"
+_MON = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
+                                    "september", "october", "november", "december"], 1)}
+_ROW = re.compile(r"(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|"
+                  r"December)\s+(\d{4}).{0,200}?Rp\s?([\d,]+(?:\.\d+)?)", re.S | re.I)
+
+
+def parse_jisdor(html: str) -> dict:
+    """Tabel JISDOR di situs BI -> {"2026-12-07": 18404.0, ...}."""
+    out = {}
+    text = re.sub(r"<[^>]+>", " ", html)
+    for d, mon, y, v in _ROW.findall(text):
+        val = float(v.replace(",", ""))
+        if 5000 <= val <= 50000:
+            out[f"{y}-{_MON[mon.lower()]:02d}-{int(d):02d}"] = val
+    return out
+
+
+def fetch_jisdor(cache: dict) -> dict:
+    """Ambil kurs JISDOR terbaru dari situs BI dan simpan ke cache bot (tidak menebak bila gagal)."""
+    try:
+        import requests
+        r = requests.get(JISDOR_URL, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+        got = parse_jisdor(r.text) if r.ok else {}
+        if got:
+            cache.setdefault("jisdor", {}).update(got)
+    except Exception as e:
+        log.info("JISDOR tidak bisa diambil: %s", e)
+    return cache
+
+
+def jisdor_on(day: str, jisdor: dict | None):
+    """Kurs JISDOR pada `day`, atau hari bursa terakhir sebelumnya. (tanggal, kurs) atau None."""
+    if not jisdor:
+        return None
+    ds = [d for d in jisdor if d <= day]
+    if not ds:
+        return None
+    d = max(ds)
+    return d, jisdor[d]

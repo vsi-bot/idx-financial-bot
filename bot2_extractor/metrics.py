@@ -56,6 +56,22 @@ class Calc:
         if p.idx == 0:
             return self._vintage(p, key, vintage)
         a, b = self._vintage(p, key, vintage), self._vintage(p.prev(), key, vintage)
+        if a is not None and b is None and "::" in key:
+            # komponen yang belum ada di laporan kumulatif sebelumnya (mis. segmen yang baru mulai) = 0,
+            # asalkan laporan sebelumnya ada dan merinci komponen sejenis; jangan dilempar ke "Lainnya"
+            prefix = key.split("::")[0] + "::"
+            e = self.P.get(p.prev().key)
+            src = None if e is None else (e["cur"] if vintage == "own" else None)
+            if vintage == "next":
+                en = self.P.get(Period(p.prev().year + 1, p.prev().idx).key)
+                src = None if en is None else en["prior"]
+            cur_src = (self.P.get(p.key) or {}).get("cur", {}) if vintage == "own" else \
+                (self.P.get(Period(p.year + 1, p.idx).key) or {}).get("prior", {})
+            cur_keys = {k for k in cur_src if k.startswith(prefix)}
+            prev_keys = {k for k in (src or {}) if k.startswith(prefix)}
+            # hanya bila rincian kedua laporan memakai penamaan yang sama (mayoritas pos cocok)
+            if prev_keys and cur_keys and len(cur_keys & prev_keys) >= 0.5 * len(cur_keys):
+                b = 0.0
         return None if a is None or b is None else a - b
 
     def q(self, p: Period, key):
@@ -276,7 +292,8 @@ def build(store: dict, period: Period) -> dict:
                     agg[f"{a_.split(' &')[0]} & lainnya"] = _sum_lists([agg.pop(a_), agg.pop(b_)])
         if total_key and total_key in m:                      # selisih ke total masuk "Lainnya"
             tot = m[total_key]["vals"]
-            res = [None if t is None else t - sum((v[i] or 0) for v in agg.values()) for i, t in enumerate(tot)]
+            res = [None if t is None or any(v[i] is None for v in agg.values())
+                   else t - sum(v[i] for v in agg.values()) for i, t in enumerate(tot)]
             if any(r is not None and t and abs(r) > abs(t) * 0.005 for r, t in zip(res, tot)):
                 agg[other] = _sum_lists([agg.get(other, [None] * 5), res])
         base = sum(abs(v[1] or 0) for v in agg.values()) or 1

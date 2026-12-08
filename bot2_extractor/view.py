@@ -196,9 +196,14 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
     mk = (store.get("market") or {}).get("latest")
     if mk:
         d = mk["date"]
-        pbv_note = f"PBV at close {d[8:10]}/{d[5:7]}/{d[:4]}" if mk.get("pbv") else \
-            ("PBV n.a.: FX rate not stated in the financial statements" if mk.get("reason", "").startswith("laporan")
-             else None)
+        if mk.get("pbv"):
+            pbv_note = f"PBV at close {d[8:10]}/{d[5:7]}/{d[:4]}"
+            if str(mk.get("fx_source") or "").startswith("JISDOR"):
+                jd = mk["fx_source"].split()[-1]
+                pbv_note += (f"; FX not stated in the financial statements, converted at BI JISDOR "
+                             f"IDR{mk['fx']:,.0f}/USD ({jd[8:10]}/{jd[5:7]}/{jd[:4]})")
+        elif mk.get("reason"):
+            pbv_note = "PBV n.a.: FX rate not available"
         out.append({"kind": "main", "label_en": "PBV (current, x)", "label": "PBV terkini", "key": "pbv",
                     "fmt": "x", "vals": [None, mk.get("pbv"), None, mk.get("pbv")], "growth": [None, None],
                     "pol": 0, "hl": False, "why": None, "na": mk.get("pbv") is None})

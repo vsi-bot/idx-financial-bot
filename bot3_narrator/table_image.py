@@ -21,7 +21,8 @@ SECTION = "#" + _T.get("section_text", "C00000")
 GREEN_BG = "#" + _T.get("highlight", "E2F0D9")
 GOOD, BAD, NEUTRAL = "#2E7D32", "#C00000", "#7F7F7F"
 BOOST = float(_cfg.SETTINGS.get("table", {}).get("font_boost_pt", 4))   # huruf & angka diperbesar (pt)
-K = (8.1 + BOOST) / 8.1                                                 # skala tata letak mengikuti ukuran huruf
+K = (8.1 + BOOST) / 8.1
+FOOT = 6.4 + BOOST + float(_cfg.SETTINGS.get("table", {}).get("footnote_boost_pt", 7))  # catatan kaki                                                 # skala tata letak mengikuti ukuran huruf
 SOURCE = "Source: Company (IDX), processed by Victoria Sekuritas Indonesia | Green rows = main drivers / significant changes"
 
 
@@ -81,8 +82,16 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     gcols = {3, 6} if q else {3}
     row_h, head_h = 0.235 * K, 0.38 * K
     W = sum(widths)
-    notes = [n for n in [view.get("pbv_note"), view.get("note")] if n]
-    H = head_h + row_h * (len(rows) + 0.4) + 0.2 * K * (len(notes) + 1) + 0.12 * K
+    import textwrap
+    raw = [SOURCE] + [n for n in [view.get("pbv_note"), view.get("note")] if n]
+    W0 = sum(widths)
+    per_line = max(40, int(W0 * 72 / (FOOT * 0.52)))         # perkiraan jumlah huruf per baris
+    foot = []
+    for i, n in enumerate(raw):
+        for ln in textwrap.wrap(n, per_line):
+            foot.append((ln, i == 0))
+    line_h = FOOT / 72 * 1.45
+    H = head_h + row_h * (len(rows) + 0.4) + line_h * (len(foot) + 0.6)
     fig = plt.figure(figsize=(W, H), dpi=200)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, W)
@@ -134,9 +143,9 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     if q:
         ax.plot([xs[4]] * 2, [0, y], color="#7F7F7F", lw=1.0)
     ax.plot([0, W, W, 0, 0], [0, 0, y, y, 0], color="#BFBFBF", lw=0.8)
-    ax.text(0.06, y + 0.2 * K, SOURCE, fontsize=6.9 + BOOST - 0.5, fontweight="bold", va="center")
-    for i, n in enumerate(notes):
-        ax.text(0.06, y + (0.4 + 0.2 * i) * K, n, fontsize=6.7 + BOOST - 0.5, color="#7F7F7F", fontstyle="italic", va="center")
+    for i, (ln, bold) in enumerate(foot):
+        ax.text(0.06, y + line_h * (i + 0.8), ln, fontsize=FOOT, fontweight="bold" if bold else "normal",
+                color="black" if bold else "#595959", fontstyle="normal" if bold else "italic", va="center")
     fig.savefig(out, dpi=200, facecolor="white")
     plt.close(fig)
     return out

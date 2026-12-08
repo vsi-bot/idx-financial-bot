@@ -178,19 +178,6 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
         if not spike:
             out = [x for x in out if x.get("prefix") != "nonop_comp"]
 
-    # ------------------------------------------------------------------ margin & rasio
-    out.append({"kind": "sec", "label_en": "Margins & Ratios"})
-    for lbl, k, pol in RATIOS["bank" if bank else "general"]:
-        if k not in m:
-            continue
-        v = _pick(m[k]["vals"])
-        if all(x is None for x in v):
-            continue
-        g = [bps(v[0], v[1]), bps(v[2], v[3])]
-        hl = k in HL_RATIOS and any(x is not None and abs(x) >= H["ratio_bps"] for x in g)
-        out.append({"kind": "main", "label_en": lbl, "label": lbl, "key": k, "fmt": "pct", "vals": v, "growth": g,
-                    "pol": pol, "hl": hl, "why": "ratio" if hl else None})
-
     # PBV terkini: harga penutupan terakhir / (ekuitas induk laporan terbaru yang sudah terbit / saham tercatat)
     pbv_note = None
     mk = (store.get("market") or {}).get("latest")
@@ -204,6 +191,7 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
                              f"IDR{mk['fx']:,.0f}/USD ({jd[8:10]}/{jd[5:7]}/{jd[:4]})")
         elif mk.get("reason"):
             pbv_note = "PBV n.a.: FX rate not available"
+        out.append({"kind": "sec", "label_en": "Valuation"})   # rasio margin tidak ditampilkan: hanya PBV
         out.append({"kind": "main", "label_en": "PBV (current, x)", "label": "PBV terkini", "key": "pbv",
                     "fmt": "x", "vals": [None, mk.get("pbv"), None, mk.get("pbv")], "growth": [None, None],
                     "pol": 0, "hl": False, "why": None, "na": mk.get("pbv") is None})

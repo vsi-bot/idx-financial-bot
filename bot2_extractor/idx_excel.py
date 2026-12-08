@@ -333,6 +333,19 @@ SAV_RE = re.compile(r"(savings|saving deposits)")
 TD_RE = re.compile(r"(time deposits|wakalah deposits)")
 
 
+BANK_BS = ("deposits from customers", "current accounts", "savings deposits", "time deposits",
+           "temporary syirkah funds", "wadiah savings", "wadiah current accounts")
+
+
+def _is_bank_entity(meta, bs) -> bool:
+    """Bank hanya bila industri/subsektornya bank (G1). Perusahaan umum yang punya pos 'Interest income'
+    (mis. ASII, KLBF, ENRG, DEWA) TIDAK boleh dibaca sebagai bank. Bila metadata kosong, cek neraca."""
+    ind = f"{meta.get('industry', '')} {meta.get('subsector', '')}".lower()
+    if ind.strip():
+        return "bank" in ind or meta.get("subsector", "").strip().upper().startswith("G1")
+    return any(any(w in r["en"].lower() for w in BANK_BS) for r in bs)
+
+
 def _bank(wb, o: Out, isr, bs):
     if not any(r["en"].lower() in CORE_INC for r in isr):
         return False
@@ -357,8 +370,9 @@ def _bank(wb, o: Out, isr, bs):
                 bucket, val = "core_income", v
             elif en in CORE_COST:
                 bucket, val = "core_cost", abs(v)
-            elif "impairment" in en or "estimated losses" in en:
-                bucket, val = "provision", (-v if en.startswith("reversal") else v)
+            elif "impairment" in en or "estimated loss" in en:
+                # IDX: baris "Recovery/Reversal of impairment loss" positif = pemulihan, negatif = beban
+                bucket, val = "provision", (-v if en.startswith(("reversal", "recovery")) else v)
             elif "expenses" in en or en.startswith(("salaries", "personnel", "employee")):
                 bucket, val = "opex", abs(v)
                 getattr(o, side)[f"opex_comp::{r['id']}"] = abs(v) * o.f
@@ -490,7 +504,7 @@ def parse(path) -> dict:
                     if r[side] is not None:
                         tot[side] = (tot[side] or 0) + r[side]
         o.put(key, tot["cur"], tot["prior"])
-    if _bank(wb, o, isr, bs):
+    if _is_bank_entity(meta, bs) and _bank(wb, o, isr, bs):
         template = "bank_sharia" if is_sharia else "bank"
     elif _general(wb, o, isr, bs):
         template = "general"

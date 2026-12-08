@@ -69,6 +69,11 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             continue
         tpl_ok = data.get("template") in cfg.SETTINGS.get("review", {}).get("auto_ok_templates", []) and \
             any(w in (data.get("industry") or "").lower() for w in ("umum", "general", "bank", "keuangan", "financial"))
+        # template baru tidak lagi ditahan bila validasi tabelnya lolos (PASS/WARN); hanya ditahan bila FAIL
+        # atau pendapatannya hasil perkiraan (proxy)
+        if not tpl_ok and cfg.SETTINGS.get("review", {}).get("auto_ok_if_valid", True) and \
+                table.get("status") in ("PASS", "WARN") and not entry["cur"].get("_revenue_proxy"):
+            tpl_ok = True
         if (not tpl_ok or entry["cur"].get("_revenue_proxy")) and ticker not in review_ok():
             hold(P, f"template laporan baru ({data.get('industry') or data.get('template')}) perlu ditinjau sekali",
                  f"cek tabel di Excel emiten; jika benar, tambahkan {ticker} ke _Sistem/review_ok.txt")
@@ -145,6 +150,10 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             st.upload(pf_, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), pf_.name, "text/markdown")
             from core import timewin
             dl = timewin.claude_deadline()
+            if os.getenv("CLAUDE_WAIT_DAYS", "").strip() not in ("", "0"):   # proses ulang: tunggu olahan Claude
+                from datetime import timedelta
+                days = int(os.getenv("CLAUDE_WAIT_DAYS"))
+                dl = timewin.now_wib().replace(hour=16, minute=45, second=0, microsecond=0) + timedelta(days=days)
             await_until = dl.astimezone(timezone.utc).isoformat()
             activity.add(f"{ticker} {P.label}: prompt narasi untuk Claude siap di _Sistem/untuk_claude (tenggat "
                          f"{timewin.fmt(dl)}; lewat tenggat = narasi otomatis).", "info")

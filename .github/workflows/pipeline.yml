@@ -1,10 +1,8 @@
 name: IDX Financial Bot
 
 on:
-  schedule:
-    # Setiap 15 menit, pukul 07.00 - 17.30 WIB (= 00.00 - 10.30 UTC)
-    - cron: "*/15 0-9 * * *"
-    - cron: "0,15,30 10 * * *"
+  # Tidak memakai cron lagi (sering telat berjam-jam, pernah mengirim pukul 03.00 WIB).
+  # Dipicu tepat tiap 15 menit oleh workflow "Jadwal (detak jantung)" -> .github/workflows/jadwal.yml
   repository_dispatch:
     types: [inbox]                  # dipicu Apps Script saat ada file baru di Inbox (07.00 - 17.30 WIB)
   workflow_dispatch:                # tombol "Run workflow" manual (kapan saja)
@@ -127,3 +125,5 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python main.py send
+        env:
+          FORCE_SEND: ${{ inputs.force && '1' || '0' }}   # kirim manual di luar jam kerja hanya bila 'force' dicentang

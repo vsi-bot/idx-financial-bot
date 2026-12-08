@@ -89,8 +89,46 @@ def _evidence_md(table: dict, facts) -> str:
     return "\n".join(out) or "(tidak ada catatan yang terbaca dengan yakin; jangan menebak penyebab)"
 
 
+def _register_full_rows(table: dict, facts) -> None:
+    """Semua angka resmi hasil hitung bot (termasuk rasio analisis di sheet Analisis): nilai, selisih,
+    pertumbuhan (YoY kumulatif, QoQ, YoY kuartalan), level rasio, selisih bps, kali (x) dan hari."""
+    for r in table.get("rows", []):
+        if r.get("kind") == "section":
+            continue
+        vals, fmt = r.get("vals") or [], r.get("fmt", "num")
+        for v in vals:
+            if v is None:
+                continue
+            try:
+                {"pct": lambda x: facts.level(x), "x": lambda x: facts.mult(x), "days": lambda x: facts.days(x)}.get(
+                    fmt, lambda x: facts.money(x, how="table"))(v)
+            except Exception:
+                pass
+        pairs = [(0, 1), (3, 4), (2, 4)] if len(vals) >= 5 else [(0, 1)]
+        for a, b in pairs:
+            if len(vals) <= b or vals[a] is None or vals[b] is None:
+                continue
+            try:
+                if fmt == "pct":
+                    for d in (vals[b] - vals[a], (round(vals[b] * 100, 1) - round(vals[a] * 100, 1)) / 100):
+                        facts.bps(d)
+                        facts.bps(d, signed=False)
+                elif fmt == "num" and vals[a] != vals[b]:
+                    facts.money(vals[b] - vals[a], how="delta")
+            except Exception:
+                pass
+        for g in r.get("growth") or []:
+            if isinstance(g, (int, float)) and fmt == "num":
+                try:
+                    facts.pct(g, how="table")
+                    facts.pct(g, how="table", signed=True)
+                except Exception:
+                    pass
+
+
 def extra_numbers(table: dict, facts) -> None:
     """Daftarkan angka tabel tampilan (nilai, %, bps, bertanda & tanpa tanda) sebagai angka resmi tambahan."""
+    _register_full_rows(table, facts)
     view = table.get("view") or {}
     for r in view.get("rows", []):
         if r["kind"] == "sec":
@@ -236,7 +274,7 @@ ditulis "dari X% menjadi Y%" (tanpa bps). Pertumbuhan di atas 100% ditulis nomin
 
 def build_prompt(ticker, company, P, table, facts, rule_title, rule_paras, catalyst_items, banned) -> str:
     extra_numbers(table, facts)
-    evidence_txt = _evidence_md(table, facts)          # mendaftarkan angka bukti ke daftar resmi
+    _evidence_md(table, facts)                          # mendaftarkan angka bukti ke daftar resmi
     allowed = []
     for f in facts.items:
         if f["text"] not in [a.split(" ← ")[0] for a in allowed]:
@@ -302,7 +340,19 @@ def parse_answer(text: str):
 
 
 def sanitize(body: str) -> str:
-    """Rapikan variasi format yang aman diperbaiki otomatis (bukan isi/angka)."""
+    """Rapikan variasi format yang aman diperbaiki otomatis (bukan isi/angka), termasuk format lama v6."""
+    body = re.sub(r"^\s*(\*\*|#{1,4}\s*)(Ringkasan|Highlight|Sorotan)[^\n*]*(\*\*)?:?\s*$", "**Highlight**", body,
+                  flags=re.M | re.I)
+    body = re.sub(r"^(\s*[•\-*]\s+)\*\*[^*\n]{1,30}:\*\*\s*(\S)", lambda m: m.group(1) + m.group(2).upper(), body,
+                  flags=re.M)
+    m = re.search(r"^\s*(?:\*\*)?Hal yang perlu (?:dicermati|diperhatikan|dipantau)[^:\n]*:(?:\*\*)?\s*(\(1\).+)$",
+                  body, re.M | re.I)
+    if m:
+        pts = [p.strip(" ;.") for p in re.split(r"\(\d\)\s*", m.group(1)) if p.strip(" ;.")]
+        repl = "\n\n**Hal yang perlu diperhatikan**\n" + "\n".join(f"{i}. {p[:1].upper() + p[1:]}." for i, p in enumerate(pts, 1))
+        body = body[:m.start()] + repl + body[m.end():]
+    body = re.sub(r"^\s*(?:\*\*)?(?:#{1,4}\s*)?Hal yang perlu (?:dicermati|dipantau)[^\n]*$", "**Hal yang perlu diperhatikan**",
+                  body, flags=re.M | re.I)
     body = re.sub(r"^\s*(#{1,4}\s*|\*\*)\s*Narasi\s*(\*\*)?:?\s*$", "", body, flags=re.M | re.I)
     body = re.sub(r"^\s*#{1,4}\s*(Highlight)\s*:?\s*$", r"**\1**", body, flags=re.M | re.I)
     body = re.sub(r"^\s*#{1,4}\s*(Hal yang perlu diperhatikan)\s*:?\s*$", r"**\1**", body, flags=re.M | re.I)
@@ -341,9 +391,20 @@ def check_answer(title, paras, cat_block, allowed: set[str], template: str) -> l
     return sorted(set(bad))
 
 
-def feedback_prompt(ticker, label, bad: list[str], answer_text: str) -> str:
+def feedback_prompt(ticker, label, bad: list[str], answer_text: str, allowed: set[str] | None = None) -> str:
     """File perbaikan untuk Claude bila jawaban ditolak (diproses lagi lewat 'proses antrean narasi')."""
     folder = CM.get("answer_folder", "dari_claude")
+    if allowed:
+        sug = []
+        for b in bad:
+            mt = re.match(r"angka di luar daftar resmi: (.+)$", b)
+            if mt:
+                alts = suggestions(mt.group(1), allowed)
+                sug.append(f"- {mt.group(1)} -> pilih angka resmi terdekat ({', '.join(alts)}) atau hapus kalimatnya"
+                           if alts else f"- {mt.group(1)} -> tidak ada padanan resmi; hapus kalimatnya")
+        if sug:
+            bad = [b for b in bad if not b.startswith("angka di luar")] + \
+                  ["angka tidak ada di DAFTAR ANGKA RESMI (jangan menghitung sendiri):"] + sug
     return f"""# PERBAIKAN NARASI: {ticker} {label}
 
 Jawaban sebelumnya DITOLAK pemeriksa otomatis. Perbaiki HANYA bagian yang melanggar, pertahankan isi lainnya,
@@ -351,8 +412,147 @@ lalu simpan ulang ke `_Sistem/{folder}/{ticker}_{label}_narasi.md` (ganti file l
 Aturan lengkap & daftar angka resmi ada di file prompt `{ticker}_{label}.md` di folder yang sama dengan file ini.
 
 ## Pelanggaran
-{chr(10).join("- " + b for b in bad)}
+{chr(10).join(b if b.startswith("- ") else "- " + b for b in bad)}
+
+Format WAJIB tetap: judul `# ...`, `**Highlight**` (poin •), 3 paragraf tanpa sub-judul,
+`## Katalis Positif` (opsional), `**Hal yang perlu diperhatikan**` (poin bernomor).
 
 ## Jawaban yang ditolak
 {answer_text}
 """
+
+
+# ------------------------------------------------------------------ perbaikan otomatis jawaban Claude
+_UNIT = {"juta": 1e6, "miliar": 1e9, "triliun": 1e12}
+
+
+def _num(txt: str):
+    """'Rp3,72 triliun' -> ('money','Rp',3.72e12) ; '+8,0%' -> ('pct',None,8.0) ; '-240 bps' -> ('bps',None,240)."""
+    t = txt.strip()
+    m = re.match(r"(?i)(Rp|USD)\s?-?(\d[\d.]*(?:,\d+)?)\s(juta|miliar|triliun)", t)
+    if m:
+        v = float(m.group(2).replace(".", "").replace(",", "."))
+        return "money", m.group(1).upper().replace("RP", "Rp"), v * _UNIT[m.group(3).lower()]
+    m = re.match(r"[+-]?(\d[\d.]*(?:,\d+)?)%", t)
+    if m:
+        return "pct", None, float(m.group(1).replace(".", "").replace(",", "."))
+    m = re.match(r"[+-]?(\d[\d.]*)\sbps", t)
+    if m:
+        return "bps", None, float(m.group(1).replace(".", ""))
+    return None, None, None
+
+
+def _nearest(token: str, allowed: set[str]):
+    kind, cur, v = _num(token)
+    if kind is None:
+        return None
+    best, bd = None, None
+    for a in allowed:
+        k2, c2, v2 = _num(a)
+        if k2 != kind or (kind == "money" and c2 != cur):
+            continue
+        d = abs(v2 - v)
+        ok = (d <= max(0.006 * abs(v), 0.05 * (1e9 if cur == "Rp" else 1e6))) if kind == "money" else \
+             (d <= 0.15) if kind == "pct" else (d <= 10)
+        if ok and (bd is None or d < bd):
+            best, bd = a, d
+    if best is None:
+        return None
+    sign = token.strip()[0] if token.strip()[:1] in "+-" and kind != "money" else ""
+    return sign + best.lstrip("+-")
+
+
+def suggestions(token: str, allowed: set[str], n: int = 3) -> list[str]:
+    kind, cur, v = _num(token)
+    if kind is None:
+        return []
+    cands = []
+    for a in allowed:
+        k2, c2, v2 = _num(a)
+        if k2 == kind and (kind != "money" or c2 == cur):
+            cands.append((abs(v2 - v) / (abs(v) or 1), a))
+    return [a for _, a in sorted(cands)[:n]]
+
+
+def _bad_tokens(text: str, allowed: set[str]) -> list[str]:
+    from bot3_narrator.facts import BPS_RE, MONEY_RE, PCT_RE
+    abs_ = {a.lstrip("+-") for a in allowed}
+    out = []
+    for rx in (MONEY_RE, PCT_RE, BPS_RE):
+        out += [t for t in rx.findall(text) if t not in allowed and t.lstrip("+-") not in abs_]
+    return out
+
+
+def _prune_clauses(u: str, allowed: set[str]) -> str:
+    """Buang hanya bagian kecil yang berisi angka tak terverifikasi, bila kalimatnya tetap utuh tanpa bagian itu:
+    '(-3,7% QoQ; +44,4% YoY)' -> '(-3,7% QoQ)', 'naik 6,0% QoQ dan 45,2% YoY' -> 'naik 6,0% QoQ'."""
+    for tok in _bad_tokens(u, allowed):
+        t = re.escape(tok)
+        new = re.sub(r";\s*" + t + r"[^;)]*(?=\))", "", u)                       # bagian kedua dalam kurung
+        if new == u:
+            new = re.sub(r"\(\s*" + t + r"[^;)]*;\s*", "(", u)                     # bagian pertama dalam kurung
+        if new == u:
+            new = re.sub(r"\s*\(\s*" + t + r"[^()]*\)", "", u)                    # seluruh kurung berisi angka itu
+        if new == u:
+            new = re.sub(r"\s+dan\s+" + t + r"(\s+(YoY|QoQ|YtD))?(?=[,.;]|\s*$)", "", u)  # '... dan 45,2% YoY.'
+        u = new
+    return u
+
+
+def repair_answer(title, paras, cats, allowed: set[str], template: str, fallback_title: str = None):
+    """Perbaiki otomatis sebelum menolak. Urutan:
+    1) angka yang hanya beda pembulatan -> diganti angka resmi terdekat;
+    2) kalimat/butir berisi angka yang tetap tak terverifikasi -> dibuang (maks. max_dropped_sentences);
+    3) kata terlarang yang aman -> diganti; judul bermasalah -> judul bot.
+    Mengembalikan (title, paras, cats, catatan_perbaikan, pelanggaran_tersisa)."""
+    notes, dropped = [], 0
+    limit = int(CM.get("max_dropped_sentences", 3))
+
+    def fix_text(txt):
+        for tok in sorted(set(_bad_tokens(txt, allowed)), key=len, reverse=True):
+            rep = _nearest(tok, allowed)
+            if rep and rep != tok:
+                txt = txt.replace(tok, rep)
+                notes.append(f"{tok} -> {rep}")
+        txt = re.sub(r"\bsearah dengan\b", "sejalan dengan", txt, flags=re.I)
+        txt = re.sub(r"\bsearah\b", "sejalan", txt, flags=re.I)
+        return txt
+
+    if title:
+        title = fix_text(title)
+        if _bad_tokens(title, allowed) and fallback_title:
+            notes.append("judul diganti judul bot (angka tak terverifikasi)")
+            title = fallback_title
+    elif fallback_title:
+        title = fallback_title
+        notes.append("judul kosong diganti judul bot")
+    out = []
+    bank_bad = re.compile(r"laba kotor|\bGPM\b|beban pokok", re.I) if template.startswith("bank") else None
+    for p in paras:
+        p = fix_text(p)
+        lines = p.split("\n")
+        keep_lines = []
+        for ln in lines:
+            is_item = bool(re.match(r"\s*(•|-|\d+\.)\s", ln))
+            units = [ln] if is_item or ln.startswith("**") else re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", ln)
+            kept = []
+            for u in units:
+                u = _prune_clauses(u, allowed)
+                if _bad_tokens(u, allowed) or "n.m." in u or (bank_bad and bank_bad.search(u)):
+                    dropped += 1
+                    notes.append(f"dibuang: {u[:70]}...")
+                    continue
+                kept.append(u)
+            if kept:
+                keep_lines.append(" ".join(kept))
+        if keep_lines and not all(l.startswith("**") for l in keep_lines):
+            out.append("\n".join(keep_lines))
+    bad = check_answer(title, out, cats, allowed, template)
+    if dropped > limit:
+        bad.append(f"terlalu banyak kalimat berangka tak terverifikasi ({dropped} > {limit})")
+    hl = next((p for p in out if p.startswith("**Highlight**")), "")
+    if hl and hl.count("•") < 2:
+        bad.append("Highlight tersisa kurang dari 2 poin setelah perbaikan otomatis")
+    if sum(1 for p in out if not p.startswith("**")) < 2:
+        bad.append("paragraf narasi tersisa kurang dari 2 setelah perbaikan otomatis")
+    return title, out, cats, notes, sorted(set(bad))

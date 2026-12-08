@@ -136,16 +136,18 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
         from bot3_narrator import claude_manual as cmn
         await_until = None
         if cmn.enabled_for(ticker):
-            from datetime import datetime, timedelta, timezone
+            from datetime import timezone
             from core.sysfiles import style_replacements
             prompt = cmn.build_prompt(ticker, data.get("name", ticker), P, table, facts, title, paras, cat_items,
                                       list(style_replacements().keys()))   # juga mendaftarkan angka tabel & bukti
             pf_ = cfg.WORK_DIR / f"{ticker}_{P.label}.md"
             pf_.write_text(prompt, encoding="utf-8")
             st.upload(pf_, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), pf_.name, "text/markdown")
-            await_until = (datetime.now(timezone.utc) + timedelta(hours=cmn.CM.get("wait_hours", 4))).isoformat()
-            activity.add(f"{ticker} {P.label}: prompt narasi untuk Claude siap di _Sistem/untuk_claude (menunggu jawaban "
-                         f"maks. {cmn.CM.get('wait_hours', 4)} jam).", "info")
+            from core import timewin
+            dl = timewin.claude_deadline()
+            await_until = dl.astimezone(timezone.utc).isoformat()
+            activity.add(f"{ticker} {P.label}: prompt narasi untuk Claude siap di _Sistem/untuk_claude (tenggat "
+                         f"{timewin.fmt(dl)}; lewat tenggat = narasi otomatis).", "info")
         item = {"ticker": ticker, "period": pk, "title": title, "paragraphs": paras, "footer": footer,
                 "image": img.name, "reason": reason, "q_available": table["q_available"], "status": table["status"],
                 "sig": sig, "key_values": kv, "await_claude_until": await_until,
@@ -169,8 +171,16 @@ def pending_count() -> int:
 
 
 def send_outbox() -> int:
-    """Kirim semua antrean, berurutan per emiten lalu per periode."""
+    """Kirim semua antrean, berurutan per emiten lalu per periode (hanya pada jam kirim)."""
+    from core import timewin
     st = get_storage()
+    if not timewin.in_send_window():
+        activity.add(f"di luar jam kirim ({timewin.now_wib():%H:%M} WIB): antrean menunggu jam kerja berikutnya", "info")
+        try:
+            write_status(st)
+        except Exception as e:  # pragma: no cover
+            log.warning("STATUS ANTREAN gagal ditulis: %s", e)
+        return 0
     ob, sent_dir = st.folder(OUTBOX), st.folder(SENT)
     files = {f["name"]: f for f in st.list(ob) if not f["is_folder"]}
     from core import notify
@@ -189,6 +199,7 @@ def send_outbox() -> int:
             items.append((json.loads(local.read_text(encoding="utf-8")), f))
     items.sort(key=lambda x: (x[0]["ticker"], x[0]["period"]))
     n = 0
+    waiting = []
     failed_send = False
     sent_pairs = []
     for item, jf in items:
@@ -199,6 +210,7 @@ def send_outbox() -> int:
         if item.get("await_claude_until"):
             use = _claude_answer(st, item, holds)
             if use == "wait":
+                waiting.append(item)
                 continue                         # tetap di antrean; dicek lagi pada putaran berikutnya
         img = cfg.WORK_DIR / item["image"]
         st.download(imgf["id"], img)
@@ -236,6 +248,10 @@ def send_outbox() -> int:
         n += 1
     notify.record(holds)
     notify.resolve(sent_pairs)
+    try:
+        write_status(st, waiting, sent_pairs)
+    except Exception as e:  # pragma: no cover
+        log.warning("STATUS ANTREAN gagal ditulis: %s", e)
     for sug in suggestions:
         activity.add(f"usulan kamus: {sug}", "info")
     if suggestions:
@@ -249,6 +265,47 @@ def send_outbox() -> int:
     if failed_send:
         raise RuntimeError(f"Sebagian laporan gagal dikirim ke Discord: {discord.LAST_ERROR}")
     return n
+
+
+def write_status(st, waiting=None, sent_pairs=None):
+    """_Sistem/STATUS ANTREAN.md: ringkasan tiap antrean (dibaca Anda & Claude saat 'proses antrean narasi')."""
+    from datetime import datetime
+    from bot3_narrator import claude_manual as cmn
+    from core import timewin
+    if waiting is None:                              # di luar jam kirim: baca antrean apa adanya
+        waiting = []
+        ob = st.folder(OUTBOX)
+        for f in st.list(ob):
+            if f["name"].endswith(".json") and not f["name"].startswith("hold_") and not f["is_folder"]:
+                local = cfg.WORK_DIR / f"st_{f['name']}"
+                st.download(f["id"], local)
+                it = json.loads(local.read_text(encoding="utf-8"))
+                if it.get("await_claude_until"):
+                    waiting.append(it)
+    pf = st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}")
+    names = {f["name"] for f in st.list(pf) if not f["is_folder"]}
+    lines = ["# STATUS ANTREAN NARASI", f"Diperbarui: {timewin.fmt(timewin.now_wib())}  |  "
+             f"Jam kirim Discord: {cfg.SETTINGS.get('send_window', {}).get('start', '07:00')}-"
+             f"{cfg.SETTINGS.get('send_window', {}).get('end', '17:30')} WIB", ""]
+    if not waiting:
+        lines.append("Tidak ada narasi yang menunggu Claude. Tidak perlu menjalankan 'proses antrean narasi'.")
+    else:
+        lines += ["| Emiten | Periode | Status | Yang perlu dilakukan | Tenggat (lewat = narasi otomatis) |",
+                  "|---|---|---|---|---|"]
+        for it in sorted(waiting, key=lambda x: x["await_claude_until"]):
+            lb = Period.parse_key(it["period"]).label
+            dl = timewin.fmt(datetime.fromisoformat(it["await_claude_until"]))
+            if f"{it['ticker']}_{lb}_PERBAIKAN.md" in names:
+                stt, todo = "jawaban ditolak", f"kerjakan `{it['ticker']}_{lb}_PERBAIKAN.md`"
+            else:
+                stt, todo = "menunggu jawaban", f"kerjakan `{it['ticker']}_{lb}.md`"
+            lines.append(f"| {it['ticker']} | {lb} | {stt} | {todo} | {dl} |")
+        lines += ["", "Ketik **proses antrean narasi** di Claude Project. Bot memeriksa jawaban paling lama 15 menit kemudian."]
+    if sent_pairs:
+        lines += ["", "Terkirim pada putaran terakhir: " + ", ".join(f"{t} {p}" for t, p in sent_pairs)]
+    path = cfg.WORK_DIR / "STATUS ANTREAN.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    st.upload(path, st.folder(cfg.FOLDERS["system"]), path.name, "text/markdown")
 
 
 def _archive_prompts(st, item):
@@ -277,7 +334,14 @@ def _claude_answer(st, item, holds):
         local = cfg.WORK_DIR / f"ans_{ans['name']}"
         st.download(ans["id"], local)
         title, paras, cats = cmn.parse_answer(local.read_text(encoding="utf-8"))
-        bad = cmn.check_answer(title, paras, cats, set(item.get("allowed", [])), item.get("template", ""))
+        allowed = set(item.get("allowed", []))
+        if cmn.CM.get("auto_repair", True):          # perbaiki dulu (pembulatan, format lama, kalimat liar) sebelum menolak
+            title, paras, cats, fixes, bad = cmn.repair_answer(title, paras, cats, allowed, item.get("template", ""),
+                                                               fallback_title=item.get("title"))
+            if fixes and not bad:
+                activity.add(f"{item['ticker']} {label}: narasi Claude diperbaiki otomatis ({len(fixes)} koreksi).", "info")
+        else:
+            bad = cmn.check_answer(title, paras, cats, allowed, item.get("template", ""))
         used = st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('answer_folder', 'dari_claude')}/_terpakai")
         if not bad:
             if cats:
@@ -292,7 +356,8 @@ def _claude_answer(st, item, holds):
                       "fix": "ketik lagi 'proses antrean narasi' di Claude: file PERBAIKAN sudah disiapkan di _Sistem/untuk_claude"})
         try:                                     # umpan balik otomatis agar Claude bisa memperbaiki di putaran berikutnya
             fb = cfg.WORK_DIR / f"{item['ticker']}_{label}_PERBAIKAN.md"
-            fb.write_text(cmn.feedback_prompt(item["ticker"], label, bad, local.read_text(encoding="utf-8")), encoding="utf-8")
+            fb.write_text(cmn.feedback_prompt(item["ticker"], label, bad, local.read_text(encoding="utf-8"), allowed),
+                          encoding="utf-8")
             st.upload(fb, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), fb.name,
                       "text/markdown")
         except Exception as e:  # pragma: no cover

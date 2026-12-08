@@ -1,0 +1,64 @@
+name: Jadwal (detak jantung 15 menit)
+
+# Jadwal bawaan GitHub (cron) sering telat berjam-jam atau terlewat. Workflow ini menjadi "detak jantung":
+# satu job yang terus berjalan, memicu pipeline TEPAT setiap 15 menit pada jam kerja (07.00 - 17.30 WIB),
+# lalu menyambung dirinya sendiri sebelum batas 6 jam GitHub. Cron per jam di bawah hanya untuk
+# menghidupkan ulang rantai bila sempat putus. Repo publik: menit Actions gratis.
+
+on:
+  schedule:
+    - cron: "7 * * * *"             # penghidup ulang (bila rantai detak putus)
+  workflow_dispatch:                # mulai manual: Actions > Jadwal > Run workflow
+
+permissions:
+  actions: write                    # untuk memicu pipeline & menyambung rantai
+  contents: read
+
+concurrency:
+  group: jadwal-detak               # hanya satu rantai aktif; run lain menunggu
+  cancel-in-progress: false
+
+env:
+  WINDOW_START: "0700"              # jam kerja (WIB)
+  WINDOW_END: "1730"
+  INTERVAL_MIN: "15"
+  MAX_MINUTES: "330"                # 5,5 jam lalu menyambung (batas job GitHub 6 jam)
+
+jobs:
+  detak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - name: Picu pipeline tiap 15 menit pada jam kerja
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -u
+          start=$(date +%s)
+          in_window() {
+            local t; t=$(TZ=Asia/Jakarta date +%H%M)
+            [ "$((10#$t))" -ge "$((10#$WINDOW_START))" ] && [ "$((10#$t))" -le "$((10#$WINDOW_END))" ]
+          }
+          busy() {
+            gh run list --workflow pipeline.yml --limit 5 --json status \
+              --jq '[.[] | select(.status=="queued" or .status=="in_progress" or .status=="waiting" or .status=="pending")] | length'
+          }
+          while :; do
+            if in_window; then
+              n=$(busy || echo 0)
+              if [ "${n:-0}" = "0" ]; then
+                echo "$(TZ=Asia/Jakarta date '+%F %H:%M') WIB: memicu pipeline"
+                gh workflow run pipeline.yml --ref "${GITHUB_REF_NAME:-main}" || echo "gagal memicu, dicoba di detak berikutnya"
+              else
+                echo "$(TZ=Asia/Jakarta date '+%F %H:%M') WIB: pipeline masih berjalan, dilewati"
+              fi
+            fi
+            # tidur sampai kelipatan 15 menit berikutnya (+1 menit)
+            now=$(date +%s); step=$((INTERVAL_MIN*60))
+            next=$(( (now/step + 1)*step + 60 ))
+            if [ $(( next - start )) -ge $(( MAX_MINUTES*60 )) ]; then break; fi
+            sleep $(( next - now ))
+          done
+          echo "Menyambung rantai detak..."
+          gh workflow run jadwal.yml --ref "${GITHUB_REF_NAME:-main}"

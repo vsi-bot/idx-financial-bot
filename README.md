@@ -260,3 +260,20 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   `_Sistem/untuk_claude`; cukup ketik lagi "proses antrean narasi". Setelah terkirim, file prompt dipindah ke
   `_Sistem/untuk_claude/_selesai`. Instruksi Project terbaru: `docs/instruksi_project_claude.md`.
 - **Gerbang mutu** dilonggarkan dari 5% menjadi 10% (`learning.gate_pct`).
+
+## Perubahan versi 7.1 (rilis tepat waktu & minim tertahan)
+
+- **Detak jantung 15 menit** (`.github/workflows/jadwal.yml`): satu job yang memicu pipeline tepat setiap 15 menit
+  pada 07.00-17.30 WIB dan menyambung dirinya sendiri tiap 5,5 jam. Cron bawaan GitHub (yang sering telat berjam-jam
+  dan pernah mengirim pukul 03.00 WIB) tidak dipakai lagi di pipeline; cron per jam hanya menghidupkan ulang rantai.
+  Mulai pertama kali: Actions > "Jadwal (detak jantung 15 menit)" > Run workflow.
+- **Jam kirim** (`send_window`): pesan Discord hanya dikirim 07.00-17.30 WIB (run manual dengan `force` boleh kapan saja).
+- **Tenggat Claude** (`claude_manual`): menunggu maks. 2 jam, tidak melewati 16.45 WIB; laporan sore/malam bertenggat
+  besok 09.00 WIB. Lewat tenggat = narasi otomatis.
+- **Perbaikan otomatis jawaban Claude** sebelum menolak: angka yang beda pembulatan diganti angka resmi, format lama
+  (Ringkasan / "Hal yang perlu dicermati") diubah ke format baru, bagian kecil berisi angka karangan dipangkas, dan
+  maksimal 3 kalimat tak terverifikasi dibuang. Daftar angka resmi kini mencakup semua angka hitungan bot
+  (termasuk YoY kuartalan, rasio di sheet Analisis, selisih bps).
+- **Siklus perbaikan**: bila tetap ditolak, `KODE_PERIODE_PERBAIKAN.md` memuat saran angka resmi terdekat untuk
+  tiap pelanggaran. `_Sistem/STATUS ANTREAN.md` menunjukkan apa yang perlu dikerjakan dan tenggatnya; cukup ketik
+  "proses antrean narasi".

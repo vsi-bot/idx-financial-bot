@@ -113,11 +113,19 @@ learning:
   gate_pct: 10.0              # perubahan baru hanya diadopsi bila penyimpangan <= 10% terhadap golden set
   recurring_min_quarters: 3   # pos muncul >= 3 dari 4 kuartal terakhir -> dianggap rutin (bukan one-off)
 
+send_window:
+  start: "07:00"              # pesan Discord hanya dikirim pada jam ini (WIB) ...
+  end: "17:30"                # ... sampai jam ini; di luar itu antrean menunggu (kecuali run manual dengan 'force')
+
 claude_manual:
   # Emiten yang narasinya ditulis Claude lewat chat (semi-manual, langganan Team).
   # [] = fitur MATI.  ["ALL"] = semua emiten.  ["BBCA", "BBRI"] = emiten tertentu.
   tickers: [ALL]
-  wait_hours: 4               # bila narasi Claude belum masuk dalam 4 jam, narasi otomatis dikirim
+  wait_hours: 2               # bila narasi Claude belum lolos dalam 2 jam, narasi otomatis dikirim
+  deadline_latest: "16:45"    # tenggat tidak boleh lewat jam ini (WIB) agar tetap terkirim di hari yang sama
+  next_day_deadline: "09:00"  # laporan yang masuk setelah jam itu: tenggat besok pukul 09.00 WIB
+  auto_repair: true           # angka yang hanya beda pembulatan diganti angka resmi otomatis
+  max_dropped_sentences: 3    # kalimat berangka tak terverifikasi yang boleh dibuang otomatis sebelum menolak
   prompt_folder: "untuk_claude"
   answer_folder: "dari_claude"
 

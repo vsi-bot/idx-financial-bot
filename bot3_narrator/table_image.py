@@ -78,7 +78,15 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     rows, cols, scale, dec = view["rows"], view["cols"], view["scale"], view["decimals"]
     q = view["q_available"]
     heads = [f"{company} - {ticker}.IJ", cols[0], cols[1], "YoY"] + ([cols[2], cols[3], "QoQ"] if q else [])
-    widths = [w * K for w in [3.6, 1.0, 1.0, 1.15] + ([1.0, 1.0, 1.15] if q else [])]
+    # Lebar kolom mengikuti panjang teks (bukan ikut diperbesar), supaya saat gambar dikecilkan ke lebar layar
+    # (Discord/HP) huruf tetap besar & terbaca tanpa zoom.
+    cw = 0.56 * (8.1 + BOOST) / 72                              # perkiraan lebar 1 huruf (inci)
+    LAB = int(_cfg.SETTINGS.get("table", {}).get("label_chars", 37))
+    nums = [_val(x, r["fmt"], scale, dec) for r in rows if r["kind"] != "sec" for x in r["vals"]]
+    ncol = max(7, max((len(t) for t in nums), default=7)) + 1.6
+    gcol = 11.2
+    lcol = min(LAB, max(len(r["label_en"]) + (3 if r["kind"] == "comp" else 1) for r in rows if r["kind"] != "sec")) + 1
+    widths = [w * cw for w in [lcol, ncol, ncol, gcol] + ([ncol, ncol, gcol] if q else [])]
     gcols = {3, 6} if q else {3}
     row_h, head_h = 0.235 * K, 0.38 * K
     W = sum(widths)
@@ -100,7 +108,9 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
     xs = [sum(widths[:i]) for i in range(len(widths))]
     for j, h in enumerate(heads):
         ax.add_patch(Rectangle((xs[j], 0), widths[j], head_h, color=DARK if j in gcols else RED, lw=0))
-        title = h if j or len(h) <= 44 else h[:42] + "…"
+        lim = int(lcol * 0.86)                                 # judul tebal & lebih besar: ticker selalu terlihat
+        tail = f" - {ticker}.IJ"
+        title = h if j or len(h) <= lim else company[:max(4, lim - len(tail) - 1)].rstrip() + "…" + tail
         ax.text(xs[j] + (0.08 * K if j == 0 else widths[j] / 2), head_h / 2, title, va="center",
                 ha="left" if j == 0 else "center", fontsize=8.6 + BOOST, fontweight="bold", color="white")
     y = head_h
@@ -117,8 +127,9 @@ def render(table: dict, company: str, ticker: str, currency: str, out: Path, **_
         col = "#595959" if comp else "black"
         fs = (7.5 if comp else 8.1) + BOOST
         fw = "bold" if bold else "normal"
-        lab = r["label_en"]
-        lab = lab if len(lab) <= 46 else lab[:44] + "…"
+        lab = r["label_en"].replace("(attributable to parent)", "(to parent)").replace("Pre-Provision Operating Profit (PPOP)", "Pre-Provision Op. Profit (PPOP)")
+        lim = int(lcol - (3 if comp else 1.5))
+        lab = lab if len(lab) <= lim else lab[:lim - 1].rstrip() + "…"
         ax.text((0.34 if comp else 0.14) * K, y + row_h / 2, lab, fontsize=fs, color=col, va="center", fontweight=fw)
         v = r["vals"]
         cells = [(1, _val(v[0], r["fmt"], scale, dec)), (2, _val(v[1], r["fmt"], scale, dec))]

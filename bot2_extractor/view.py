@@ -191,6 +191,18 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
         out.append({"kind": "main", "label_en": lbl, "label": lbl, "key": k, "fmt": "pct", "vals": v, "growth": g,
                     "pol": pol, "hl": hl, "why": "ratio" if hl else None})
 
+    # PBV terkini: harga penutupan terakhir / (ekuitas induk laporan terbaru yang sudah terbit / saham tercatat)
+    pbv_note = None
+    mk = (store.get("market") or {}).get("latest")
+    if mk:
+        d = mk["date"]
+        pbv_note = f"PBV at close {d[8:10]}/{d[5:7]}/{d[:4]}" if mk.get("pbv") else \
+            ("PBV n.a.: FX rate not stated in the financial statements" if mk.get("reason", "").startswith("laporan")
+             else None)
+        out.append({"kind": "main", "label_en": "PBV (current, x)", "label": "PBV terkini", "key": "pbv",
+                    "fmt": "x", "vals": [None, mk.get("pbv"), None, mk.get("pbv")], "growth": [None, None],
+                    "pol": 0, "hl": False, "why": None, "na": mk.get("pbv") is None})
+
     # ------------------------------------------------------------------ neraca
     ye = Period(period.year - 1, 3)
     out.append({"kind": "sec", "label_en": f"Balance Sheet - {unit} (YtD: {_mlabel(ye)} vs {_mlabel(period)} | "
@@ -263,7 +275,7 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
                for r in out if r["kind"] != "sec" and r.get("key") in ("revenue", "core_income", "net_profit"))
     cols = [period.same_last_year().cum_label, period.cum_label, period.prev().q_label, period.q_label]
     return {"rows": out, "cols": cols, "q_available": q_ok, "decimals": DEC, "scale": SC, "unit": unit,
-            "note": _important_note(out, m, c, store, evidence, cols)}
+            "note": _important_note(out, m, c, store, evidence, cols), "pbv_note": pbv_note}
 
 
 def _important_note(out, m, c, store, ev, cols):

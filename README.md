@@ -259,7 +259,7 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   (mis. sub-judul "Narasi" dihapus). Bila jawaban ditolak, bot membuat `KODE_PERIODE_PERBAIKAN.md` di
   `_Sistem/untuk_claude`; cukup ketik lagi "proses antrean narasi". Setelah terkirim, file prompt dipindah ke
   `_Sistem/untuk_claude/_selesai`. Instruksi Project terbaru: `docs/instruksi_project_claude.md`.
-- **Gerbang mutu** dilonggarkan dari 5% menjadi 10% (`learning.gate_pct`).
+- **Gerbang mutu** (diperbarui v7.3): penyimpangan sampai 5% lolos, 5-8% lolos dengan tanda di log, di atas 8% gagal (`learning.gate_pct`, `learning.warn_pct`).
 
 ## Perubahan versi 7.1 (rilis tepat waktu & minim tertahan)
 
@@ -277,3 +277,17 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
 - **Siklus perbaikan**: bila tetap ditolak, `KODE_PERIODE_PERBAIKAN.md` memuat saran angka resmi terdekat untuk
   tiap pelanggaran. `_Sistem/STATUS ANTREAN.md` menunjukkan apa yang perlu dikerjakan dan tenggatnya; cukup ketik
   "proses antrean narasi".
+
+
+## v7.3 - PBV & tabel ringkas yang terbaca di HP
+
+- **PBV terkini** di gambar tabel dan Excel: harga penutupan / (ekuitas induk x kurs / jumlah saham tercatat).
+  Ekuitas dari laporan terbaru yang sudah terbit pada tanggal harga (tidak melihat ke depan). Laporan USD memakai kurs
+  yang dicantumkan laporan; bila tidak ada, kurs JISDOR BI pada tanggal harga (dengan catatan kaki).
+- Sumber harga: file harian `GetStockSummary-YYYYMMDD.json` di folder Drive (GitHub Secret `MARKET_FOLDER_ID`),
+  **hanya dibaca**; diringkas ke cache `_Sistem/harga_saham.json`. Tanpa secret ini PBV dilewati.
+- Rasio margin tidak lagi ditampilkan di tabel (tetap dihitung untuk narasi); bagian "Valuation" hanya berisi PBV.
+- Lebar kolom mengikuti panjang teks agar terbaca tanpa zoom; catatan kaki mengikuti ukuran huruf tabel dan ditandai
+  bintang (`*`, `**`) pada baris yang dirujuk. Pengaturan: `table.font_boost_pt`, `table.width_factor`,
+  `table.footnote_scale`, `table.label_chars`.
+- Perbaikan kuartalan: segmen baru di tengah tahun tidak lagi tergabung ke "Others".

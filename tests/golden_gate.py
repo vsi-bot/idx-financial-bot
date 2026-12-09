@@ -1,5 +1,5 @@
 """Gerbang mutu (pertumbuhan terkendali): perubahan kode/konfigurasi hanya boleh dipakai bila output
-pada golden set menyimpang <= 10% (learning.gate_pct) dari snapshot yang sudah diverifikasi.
+pada golden set menyimpang <= 5% (learning.gate_pct; 5-8% lolos dengan tanda, learning.warn_pct) dari snapshot yang sudah diverifikasi.
 
   python tests/golden_gate.py --record   # simpan snapshot dari output saat ini (setelah diverifikasi analis)
   python tests/golden_gate.py --check    # bandingkan output saat ini dengan snapshot
@@ -62,7 +62,10 @@ def build_outputs() -> dict:
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
     from core import config as cfg
-    gate = cfg.SETTINGS.get("learning", {}).get("gate_pct", 10.0) / 100
+    L = cfg.SETTINGS.get("learning", {})
+    gate = L.get("gate_pct", 5.0) / 100            # <= 5%: lolos
+    warn = L.get("warn_pct", 8.0) / 100            # 5-8%: lolos dengan tanda di log; > 8%: gagal
+    warnings = []
     if mode == "--check" and not SNAP.exists():
         print("Belum ada snapshot golden set: gerbang dilewati (PASS).")
         _out("pass")
@@ -87,9 +90,15 @@ def main():
         for k, rv in r["cells"].items():
             cv = c["cells"].get(k)
             unit = 0.05 if isinstance(rv, float) and abs(rv) >= 1 else 0.00005
-            if cv is None or abs(cv - rv) > max(gate * abs(rv), unit):
+            if cv is None or abs(cv - rv) > max(warn * abs(rv), unit):
                 problems.append(f"{rep_key} {k}: {rv} -> {cv}")
-    print(f"Golden set: {len(ref)} laporan, toleransi {gate * 100:.1f}%.")
+            elif abs(cv - rv) > max(gate * abs(rv), unit):
+                warnings.append(f"{rep_key} {k}: {rv} -> {cv}")
+    print(f"Golden set: {len(ref)} laporan, toleransi {gate * 100:.0f}% (tanda {gate * 100:.0f}-{warn * 100:.0f}%).")
+    if warnings:
+        print(f"PERHATIAN - {len(warnings)} angka menyimpang {gate * 100:.0f}-{warn * 100:.0f}% (tetap lolos, mohon dicek):")
+        for w in warnings[:40]:
+            print("  -", w)
     if problems:
         print("GAGAL - perubahan TIDAK diadopsi. Penyimpangan:")
         for p in problems[:40]:

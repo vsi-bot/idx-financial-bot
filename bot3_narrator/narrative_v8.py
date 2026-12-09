@@ -291,8 +291,9 @@ class V8(V7):
              and isinstance(r["growth"][0], float) and abs(r["growth"][0]) >= 0.05]
         if hl:
             r = max(hl, key=lambda r: abs(r["growth"][0]))
+            src = (r["key"], 1) if (self.c.m.get(r["key"]) or {}).get("vals", [None, None])[1] == r["vals"][1] else None
             return (f"{self.bs_id(r['key'])} {self.grow(r['growth'][0], 'YtD')} menjadi "
-                    f"{F.money(r['vals'][1], (r['key'], 1))}.")
+                    f"{F.money(r['vals'][1], src, how='bs')}.")
         return None
 
     # -------------------------------------------------------------- poin bank

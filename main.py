@@ -129,6 +129,9 @@ def main():
     pv = sub.add_parser("pratinjau", help="buat gambar, narasi & spreadsheet tanpa mengirim (ke folder pratinjau/)")
     pv.add_argument("--tickers", required=True)
     pv.add_argument("--periods", default="")
+    dg = sub.add_parser("diagnosa", help="tampilkan struktur file Excel di folder emiten (nama sheet, sel awal)")
+    dg.add_argument("--ticker", required=True)
+    dg.add_argument("--period", required=True)
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
@@ -152,6 +155,22 @@ def main():
             cmd_ekstrak(args)
         elif args.cmd == "pratinjau":
             cmd_pratinjau(args)
+        elif args.cmd == "diagnosa":
+            from openpyxl import load_workbook
+            from bot1_collector.collector import period_path
+            from core.periods import Period
+            from core.storage import get_storage
+            st = get_storage()
+            fid = st.folder(period_path(args.ticker.upper(), Period.parse_label(args.period.upper())), create=False)
+            for f in st.list(fid):
+                print("FILE:", f["name"], f.get("size"))
+                if f["name"].lower().endswith(".xlsx"):
+                    loc = Path("diag.xlsx")
+                    st.download(f["id"], loc)
+                    wb = load_workbook(loc, read_only=True)
+                    for ws in wb.worksheets[:12]:
+                        cells = [c for row in ws.iter_rows(min_row=1, max_row=4, max_col=3, values_only=True) for c in row if c]
+                        print("  SHEET:", ws.title, "|", str(cells)[:200])
         elif args.cmd == "perintah":
             from bot3_narrator import commands
             commands.run_from_env()

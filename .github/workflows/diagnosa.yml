@@ -1,0 +1,26 @@
+name: Diagnosa file Excel
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticker:
+        required: true
+      period:
+        required: true
+
+jobs:
+  diagnosa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      DISCORD_WEBHOOK_URL: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python main.py diagnosa --ticker "${{ inputs.ticker }}" --period "${{ inputs.period }}"

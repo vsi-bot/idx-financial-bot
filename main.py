@@ -165,7 +165,8 @@ def main():
             for f in st.list(fid):
                 print("FILE:", f["name"], f.get("size"))
                 if f["name"].lower().endswith(".xlsx"):
-                    loc = Path("diag.xlsx")
+                    from pathlib import Path as _P
+                    loc = _P("diag.xlsx")
                     st.download(f["id"], loc)
                     wb = load_workbook(loc, read_only=True)
                     for ws in wb.worksheets[:12]:

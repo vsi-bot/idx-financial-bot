@@ -76,6 +76,37 @@ def cmd_ekstrak(args):
     print(f"Antrean ekstraksi: {q.get('pending', 0)} dokumen menunggu; tunggu kuota sampai: {q.get('retry_after') or '-'}")
 
 
+def cmd_pratinjau(args):
+    """Pratinjau rilis tanpa mengirim ke Discord: gambar tabel, narasi, spreadsheet -> folder pratinjau/."""
+    from pathlib import Path
+    from bot2_extractor import extractor, metrics, release_book
+    from bot3_narrator import narrative, table_image
+    from bot3_narrator.facts import check
+    from core import docs
+    from core.periods import Period
+    from core.storage import get_storage
+    from core.sysfiles import watchlist
+    out = Path("pratinjau")
+    out.mkdir(exist_ok=True)
+    st, wl = get_storage(), watchlist()
+    for tk in [t.strip().upper() for t in args.tickers.split(",") if t.strip()]:
+        data = extractor.run(tk, force=True)
+        keys = sorted(data["periods"])
+        pers = [Period.parse_label(p.strip().upper()) for p in args.periods.split(",") if p.strip()] or \
+            [Period.parse_key(keys[-1])]
+        for P in pers:
+            table = metrics.build(data, P)
+            data["docs"] = {"facts": docs.load_facts(st, tk, P)}
+            title, paras, facts = narrative.build(table, data, None, wl.get(tk))
+            bad = check(paras, facts)
+            (out / f"{tk}_{P.label}_narasi.md").write_text(
+                f"# {title}\n\n" + "\n\n".join(paras) + (f"\n\n<!-- pemeriksa: {bad} -->" if bad else "") + "\n",
+                encoding="utf-8")
+            table_image.render(table, data.get("name", tk), tk, data["currency"], out / f"{tk}_{P.label}_tabel.png")
+            release_book.build(out / f"{tk}_{P.label}_spreadsheet.xlsx", table, data)
+            print(f"{tk} {P.label}: pratinjau dibuat; fakta dokumen dipakai: {len(data['docs']['facts'])}; pemeriksa: {bad or 'lolos'}")
+
+
 def cmd_send(args=None):
     """Bot 3 tahap akhir: kirim antrean ke Discord berurutan per emiten."""
     from bot3_narrator import narrator
@@ -95,6 +126,9 @@ def main():
     p.add_argument("--force", action="store_true", help="hitung ulang & kirim ulang narasi")
     p.add_argument("--periods", help="dengan --force: periode yang dikirim ulang, mis. 3Q26")
     sub.add_parser("send")
+    pv = sub.add_parser("pratinjau", help="buat gambar, narasi & spreadsheet tanpa mengirim (ke folder pratinjau/)")
+    pv.add_argument("--tickers", required=True)
+    pv.add_argument("--periods", default="")
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
@@ -116,6 +150,8 @@ def main():
             cmd_send(args)
         elif args.cmd == "ekstrak":
             cmd_ekstrak(args)
+        elif args.cmd == "pratinjau":
+            cmd_pratinjau(args)
         elif args.cmd == "perintah":
             from bot3_narrator import commands
             commands.run_from_env()

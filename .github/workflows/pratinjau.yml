@@ -1,0 +1,49 @@
+name: Pratinjau rilis
+
+# Membuat gambar tabel, narasi dan spreadsheet TANPA mengirim ke Discord, lalu menyimpannya di branch
+# "pratinjau" (folder pratinjau/) supaya bisa dicek dulu.
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Kode emiten, mis. TLKM"
+        required: true
+      periods:
+        description: "Periode, mis. 3Q26 (kosong = terbaru)"
+        required: false
+        default: ""
+
+concurrency:
+  group: idx-financial-bot
+  cancel-in-progress: false
+
+jobs:
+  pratinjau:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      DISCORD_WEBHOOK_URL: ""
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python main.py pratinjau --tickers "${{ inputs.tickers }}" --periods "${{ inputs.periods }}"
+      - name: Simpan ke branch pratinjau
+        run: |
+          git config user.name "idx-bot"; git config user.email "idx-bot@users.noreply.github.com"
+          mv pratinjau /tmp/pratinjau
+          git fetch origin pratinjau && git checkout pratinjau || git checkout --orphan pratinjau
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r /tmp/pratinjau ./pratinjau
+          git add pratinjau && git commit -m "Pratinjau ${{ inputs.tickers }} ${{ inputs.periods }}" && git push origin pratinjau

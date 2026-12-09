@@ -42,4 +42,8 @@ def sector_questions(subsector: str | None) -> list[str]:
     code = (subsector or "").split(".")[0].strip().upper()
     sec = d.get("sektor") or {}
     best = max((k for k in sec if code.startswith(str(k).upper())), key=len, default=None)
-    return list(d.get("umum") or []) + list(sec.get(best) or [])
+    def txt(x):                                   # "- Untuk X: ..." terbaca YAML sebagai dict -> kembalikan teks
+        if isinstance(x, dict):
+            return "; ".join(f"{k}: {v}" for k, v in x.items())
+        return str(x)
+    return [txt(x) for x in list(d.get("umum") or []) + list(sec.get(best) or [])]

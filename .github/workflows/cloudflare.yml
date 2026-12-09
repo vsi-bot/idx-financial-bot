@@ -20,6 +20,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: cloudflare
+          wranglerVersion: "4.172.1"
           command: deploy
           secrets: |
             DISCORD_PUBLIC_KEY

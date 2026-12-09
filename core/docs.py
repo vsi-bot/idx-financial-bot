@@ -304,13 +304,21 @@ def verify(fact: dict, pages: list[str]) -> tuple[bool, str]:
         if grams and sum(g in t for g in grams) / len(grams) >= 0.85:
             found = i
             break
+        # tabel/grafik: urutan teks di PDF berbeda dengan kutipan. Syarat: SEMUA angka kutipan ada di halaman itu
+        # dan minimal 70% kata kutipan ada di halaman itu.
+        pd_, qd_ = set(_digits(pages[i])), _digits(fact.get("kutipan"))
+        words = [x for x in w if len(x) >= 3 and not x.isdigit()]
+        tw = set(t.split())
+        if qd_ and all(d in pd_ for d in qd_) and words and sum(x in tw for x in words) / len(words) >= 0.7:
+            found, mode = i, "cocok (tabel)"
+            break
     if found is None:
         return False, "kutipan tidak ditemukan di teks halaman (atau halaman hasil scan)"
-    qd = set(_digits(fact.get("kutipan")))
-    if any(d not in qd for d in _digits(fact.get("kalimat"))):
-        return False, "angka di kalimat tidak ada di kutipan"
+    known = set(_digits(fact.get("kutipan"))) | set(_digits(pages[found]))
+    if any(d not in known for d in _digits(fact.get("kalimat"))):
+        return False, "angka di kalimat tidak ada di kutipan maupun di halaman"
     fact["halaman"] = found + 1
-    return True, "cocok"
+    return True, locals().get("mode", "cocok")
 
 
 def _source(tk: str, kind: str, meta: dict, page: int) -> str:
@@ -335,6 +343,7 @@ def extract_pending(st, max_docs: int = 3) -> dict:
         log.warning("GEMINI_API_KEY belum diisi: ekstraksi dokumen dilewati.")
         return q
     from bot2_extractor import store
+    reverify(st, q)
     todo = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")][:max_docs]
     touched = set()
     for fid, d in todo:
@@ -349,6 +358,13 @@ def extract_pending(st, max_docs: int = 3) -> dict:
             log.warning("%s: %s", d["name"], e)
             break
         except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code in (404, 500, 502, 503, 504) or "timed out" in str(e).lower():
+                d["status"] = "coba_lagi"           # gangguan sementara di layanan: tidak dihitung sebagai gagal
+                q["retry_after"] = (now + timedelta(minutes=15)).isoformat()
+                d["error"] = str(e)[:300]
+                log.warning("Ekstraksi %s tertunda (layanan sibuk): %s", d["name"], e)
+                break
             d["attempts"] = d.get("attempts", 0) + 1
             d["status"] = "gagal" if d["attempts"] >= 3 else "coba_lagi"
             d["error"] = str(e)[:300]
@@ -369,7 +385,7 @@ def extract_pending(st, max_docs: int = 3) -> dict:
         path = cfg.WORK_DIR / (re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")
         path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
         st.upload(path, d["folder"], path.name, "application/json")
-        d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=now.isoformat())
+        d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=now.isoformat(), vver=VVER)
         d.pop("error", None)
         touched.add(d["ticker"])
         log.info("%s: %d fakta, %d terverifikasi.", d["name"], len(facts), ok)
@@ -383,6 +399,41 @@ def extract_pending(st, max_docs: int = 3) -> dict:
         rebuild_index(st, tk)
     save_queue(st, q)
     return q
+
+
+VVER = 2   # versi pemeriksa kutipan; dokumen lama diperiksa ulang tanpa memanggil Gemini lagi
+
+
+def reverify(st, q: dict) -> None:
+    touched = set()
+    for fid, d in q["docs"].items():
+        if d.get("status") != "selesai" or d.get("vver", 1) >= VVER:
+            continue
+        try:
+            name = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
+            f = st.find(d["folder"], name)
+            if not f:
+                continue
+            lj = cfg.WORK_DIR / f"rv_{re.sub(r'[^A-Za-z0-9_-]', '_', fid)[-60:]}.json"
+            lp = lj.with_suffix(".pdf")
+            st.download(f["id"], lj)
+            st.download(fid, lp)
+            doc, pages = json.loads(lj.read_text(encoding="utf-8")), page_texts(lp)
+            ok = 0
+            for x in doc.get("fakta", []):
+                good, why = verify(x, pages)
+                x["terverifikasi"], x["cek"] = good, why
+                ok += good
+            doc["verifikasi"] = VVER
+            lj.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            st.upload(lj, d["folder"], name, "application/json")
+            d.update(verified=ok, vver=VVER)
+            touched.add(d["ticker"])
+            log.info("%s: diperiksa ulang, %d fakta terverifikasi.", d["name"], ok)
+        except Exception as e:
+            log.warning("Pemeriksaan ulang %s gagal: %s", d.get("name"), e)
+    for tk in touched:
+        rebuild_index(st, tk)
 
 
 def rebuild_index(st, tk: str) -> None:

@@ -15,6 +15,9 @@ CM = cfg.SETTINGS.get("claude_manual", {})
 
 
 def enabled_for(ticker: str) -> bool:
+    import os
+    if os.getenv("TANPA_CLAUDE", "").strip() in ("1", "true"):   # run manual: kirim narasi otomatis langsung
+        return False
     raw = CM.get("tickers") or []
     if isinstance(raw, str):                     # mis. "tickers: ALL" atau "tickers: BBCA, BBRI"
         raw = [x for x in raw.replace(";", ",").split(",")]

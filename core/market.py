@@ -10,7 +10,8 @@ Hasil diringkas ke cache `_Sistem/harga_saham.json` (milik bot) agar tiap file h
 PBV = Harga penutupan / BVPS ; BVPS = Ekuitas yang diatribusikan ke pemilik entitas induk / Jumlah saham tercatat.
 Ekuitas diambil dari laporan TERBARU yang sudah dipublikasikan pada tanggal harga itu (tanggal surat pernyataan
 direksi / tanggal laporan review), sehingga tidak melihat ke depan. Laporan dalam USD dikonversi dengan kurs yang
-dicantumkan di laporan keuangan itu sendiri; bila laporan tidak mencantumkan kurs, PBV = n.a. (tidak dikarang).
+dicantumkan di laporan keuangan itu sendiri; bila tidak ada, kurs JISDOR Bank Indonesia pada tanggal harga
+(dengan catatan kaki). Bila keduanya tidak ada, PBV = n.a. (tidak dikarang).
 """
 import json
 import logging
@@ -73,7 +74,11 @@ def sync(st, tickers: list[str]) -> dict:
         except OSError:
             pass
     before = len(cache.get("jisdor", {}))
-    fetch_jisdor(cache)
+    from datetime import date
+    today = date.today().isoformat()
+    if cache.get("jisdor_checked") != today and new:   # paling banyak sekali sehari, saat ada harga baru
+        fetch_jisdor(cache)
+        cache["jisdor_checked"] = today
     if new or len(cache.get("jisdor", {})) != before:
         st.write_json(cfg.FOLDERS["system"], CACHE, cache)
         log.info("Data pasar: %d file harian baru dibaca (read-only).", len(new))

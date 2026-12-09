@@ -41,10 +41,13 @@ def _title(ws) -> str:
 # ------------------------------------------------------------------ metadata
 def read_meta(path) -> dict:
     wb = load_workbook(path, read_only=True)
-    if "1000000" not in wb.sheetnames:
+    # format lama: sheet "1000000"; format Inline XBRL (2026): "1000000m" + sheet Context/InlineXBRL
+    gi = next((s for s in wb.sheetnames if s in ("1000000", "1000000m")), None) or \
+        next((s for s in wb.sheetnames if s.startswith("1000000") and "PY" not in s), None)
+    if not gi:
         raise ValueError("Bukan file Excel laporan keuangan IDX (sheet 1000000 tidak ada).")
     info = {}
-    for r in _rows(wb["1000000"]):
+    for r in _rows(wb[gi]):
         cells = [c for c in r if c not in (None, "")]
         if len(cells) >= 3 and isinstance(cells[-1], str):
             info[cells[-1].strip()] = cells[1]

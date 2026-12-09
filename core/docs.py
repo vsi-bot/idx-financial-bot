@@ -252,7 +252,12 @@ def _gemini(pdf_path, prompt: str) -> dict:
         part = {"file_data": {"mime_type": "application/pdf", "file_uri": r.json()["file"]["uri"]}}
     body = {"contents": [{"parts": [part, {"text": prompt}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": SCHEMA}}
-    r = requests.post(f"{API}/v1beta/models/{model}:generateContent", headers=hdr, json=body, timeout=900)
+    for wait in (30, 60, 120, 240, None):          # server sibuk (5xx): coba lagi di putaran yang sama dulu
+        r = requests.post(f"{API}/v1beta/models/{model}:generateContent", headers=hdr, json=body, timeout=900)
+        if r.status_code not in (500, 502, 503, 504) or wait is None:
+            break
+        log.info("Gemini sibuk (%s), coba lagi %d detik lagi.", r.status_code, wait)
+        time.sleep(wait)
     if r.status_code == 429:
         wait = 3600
         m = re.search(r'"retryDelay":\s*"(\d+)s"', r.text)
@@ -333,7 +338,7 @@ def _source(tk: str, kind: str, meta: dict, page: int) -> str:
 
 
 # ------------------------------------------------------------------ proses antrean
-def extract_pending(st, max_docs: int = 3) -> dict:
+def extract_pending(st, max_docs: int = 10) -> dict:
     q = load_queue(st)
     now = datetime.now(timezone.utc)
     if q.get("retry_after") and datetime.fromisoformat(q["retry_after"]) > now:
@@ -365,7 +370,7 @@ def extract_pending(st, max_docs: int = 3) -> dict:
             code = getattr(getattr(e, "response", None), "status_code", None)
             if code in (404, 500, 502, 503, 504) or "timed out" in str(e).lower():
                 d["status"] = "coba_lagi"           # gangguan sementara di layanan: tidak dihitung sebagai gagal
-                q["retry_after"] = (now + timedelta(minutes=15)).isoformat()
+                q["retry_after"] = (now + timedelta(minutes=5)).isoformat()
                 d["error"] = str(e)[:300]
                 log.warning("Ekstraksi %s tertunda (layanan sibuk): %s", d["name"], e)
                 break

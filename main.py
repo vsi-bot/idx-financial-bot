@@ -132,7 +132,7 @@ def main():
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
-    e.add_argument("--max", type=int, default=3)
+    e.add_argument("--max", type=int, default=10)
     r = sub.add_parser("run-all")
     r.add_argument("--no-scrape", action="store_true")
     r.add_argument("--force", action="store_true")

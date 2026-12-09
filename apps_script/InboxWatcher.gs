@@ -89,7 +89,7 @@ function hasPendingOutbox_(root) {
 }
 
 // ------------------------------------------------------------------ dokumen pendukung (24 jam)
-const EKSTRAK_COOLDOWN_MIN = 15;
+const EKSTRAK_COOLDOWN_MIN = 10;
 const SUPPORT_RE = /annual\s*report|laporan\s*tahunan|public\s*expose|paparan\s*publik|pubex|publix\s*expose|press\s*release|siaran\s*pers|presentation|presentasi|investor\s*(update|day|meeting)|analyst\s*(meeting|briefing)|company\s*update/i;
 
 function cekEkstrak_() {

@@ -26,7 +26,7 @@ F = cfg.FOLDERS
 SUPPORT_DIR = "Dokumen Pendukung"
 QUEUE = "antrean_ekstrak.json"
 INDEX = "_indeks.json"
-MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.getenv("GEMINI_MODEL", "").strip()        # kosong = pilih otomatis model "flash" terbaru yang tersedia
 API = "https://generativelanguage.googleapis.com"
 
 KINDS = [  # (jenis, pola nama/isi, label sumber)
@@ -194,10 +194,48 @@ class QuotaError(Exception):
         self.wait_s = wait_s
 
 
+_MODEL_CACHE = {}
+
+
+def pick_model(hdr) -> str:
+    """Model Gemini: GEMINI_MODEL bila diisi, selain itu model 'flash' terbaru yang mendukung generateContent
+    (nama model Google berganti dari waktu ke waktu, jadi tidak ditanam di kode)."""
+    if MODEL:
+        return MODEL
+    if "m" in _MODEL_CACHE:
+        return _MODEL_CACHE["m"]
+    import requests
+    names, token = [], None
+    for _ in range(5):
+        r = requests.get(f"{API}/v1beta/models", headers=hdr, params={"pageSize": 1000, **({"pageToken": token} if token else {})},
+                         timeout=60)
+        r.raise_for_status()
+        js = r.json()
+        names += [m["name"].split("/", 1)[1] for m in js.get("models", [])
+                  if "generateContent" in m.get("supportedGenerationMethods", [])]
+        token = js.get("nextPageToken")
+        if not token:
+            break
+    bad = ("lite", "image", "tts", "live", "audio", "thinking", "exp", "8b", "embedding", "learnlm", "robotics")
+
+    def ver(n):
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        return (float(m.group(1)) if m else 0, "preview" not in n, -len(n))
+    cand = [n for n in names if n.startswith("gemini-") and "flash" in n and not any(b in n for b in bad)]
+    if not cand:
+        cand = [n for n in names if n.startswith("gemini-") and not any(b in n for b in bad)]
+    if not cand:
+        raise RuntimeError("tidak ada model Gemini yang tersedia untuk API key ini")
+    _MODEL_CACHE["m"] = max(cand, key=ver)
+    log.info("Model Gemini dipakai: %s", _MODEL_CACHE["m"])
+    return _MODEL_CACHE["m"]
+
+
 def _gemini(pdf_path, prompt: str) -> dict:
     import requests
     key = os.environ["GEMINI_API_KEY"]
     hdr = {"x-goog-api-key": key}
+    model = pick_model(hdr)
     data = pdf_path.read_bytes()
     if len(data) <= 18 * 1024 * 1024:
         part = {"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(data).decode()}}
@@ -214,7 +252,7 @@ def _gemini(pdf_path, prompt: str) -> dict:
         part = {"file_data": {"mime_type": "application/pdf", "file_uri": r.json()["file"]["uri"]}}
     body = {"contents": [{"parts": [part, {"text": prompt}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": SCHEMA}}
-    r = requests.post(f"{API}/v1beta/models/{MODEL}:generateContent", headers=hdr, json=body, timeout=900)
+    r = requests.post(f"{API}/v1beta/models/{model}:generateContent", headers=hdr, json=body, timeout=900)
     if r.status_code == 429:
         wait = 3600
         m = re.search(r'"retryDelay":\s*"(\d+)s"', r.text)
@@ -325,7 +363,7 @@ def extract_pending(st, max_docs: int = 3) -> dict:
             facts.append(f)
             ok += good
         out = {"file": d["name"], "file_id": fid, "ticker": d["ticker"], "jenis": kind, "judul": res.get("judul"),
-               "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": MODEL,
+               "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": _MODEL_CACHE.get("m", MODEL),
                "diekstrak": now.isoformat(), "halaman_tanpa_teks": sum(1 for p in pages if not p.strip()),
                "fakta": facts}
         path = cfg.WORK_DIR / (re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")

@@ -315,7 +315,7 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   angka di kalimat wajib ada di kutipan; yang tidak cocok tidak dipakai narasi.
 - Hasil: `<nama>.facts.json` per dokumen dan `_indeks.json` per emiten. Narasi memakai fakta yang relevan dengan tahun
   periode (atau bersifat ke depan), dengan nomor pangkat dan sumber "Paparan Publik AADI, 06/03/2026, slide 12".
-- GitHub Secret baru: `GEMINI_API_KEY` (opsional `GEMINI_MODEL`, bawaan `gemini-2.5-flash`).
+- GitHub Secret baru: `GEMINI_API_KEY` (opsional `GEMINI_MODEL`; kosong = model "flash" terbaru dipilih otomatis).
 
 ## v8 - Spreadsheet per rilis (rumus hidup)
 

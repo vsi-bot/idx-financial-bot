@@ -1,0 +1,38 @@
+name: Ekstrak dokumen pendukung
+
+# Annual report, paparan publik, presentasi -> fakta terverifikasi (Gemini, satu permintaan per dokumen).
+# Dipicu Apps Script (InboxWatcher.gs) tiap 5 menit, 24 jam, bila ada dokumen di antrean dan kuota sudah tersedia.
+on:
+  repository_dispatch:
+    types: [ekstrak]
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Maksimal dokumen per putaran"
+        required: false
+        default: "3"
+
+concurrency:
+  group: ekstrak-dokumen
+  cancel-in-progress: false
+
+jobs:
+  ekstrak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python main.py ekstrak --max "${{ inputs.max || '3' }}"

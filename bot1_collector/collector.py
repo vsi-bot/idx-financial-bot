@@ -231,6 +231,11 @@ def run(scrape_allowed: bool = True) -> list[str]:
     wl = watchlist()
     state = _load_state(st)
     sync_have(st, state, wl)
+    try:                                          # dokumen pendukung (annual report, pubex, presentasi) lebih dulu
+        from core import docs
+        docs.route_support(st, wl)
+    except Exception as e:
+        log.warning("Dokumen pendukung dilewati: %s", e)
     changed = process_inbox(st, state, wl)
     if scrape_allowed and should_scrape(state):
         changed |= scrape(st, state, wl)

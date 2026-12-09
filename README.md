@@ -301,3 +301,18 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   wajib ada di catatan kaki dengan link atau nama dokumen (`facts.footnote_problems`, `facts.unsourced`).
 - Pertanyaan "kenapa" per sektor: `config/pertanyaan_sektor.yaml` (dipakai prompt antrean Claude dan ekstraksi dokumen).
 - Prompt antrean Claude memakai format poin, daftar pertanyaan sektor, dan fakta dokumen perusahaan (bila ada).
+
+## v8 - Dokumen pendukung (annual report, paparan publik, presentasi)
+
+- Taruh PDF di `Inbox`. Nama/isi yang mengandung "annual report", "laporan tahunan", "public expose", "paparan publik",
+  "presentation", "siaran pers" dsb. dikenali sebagai dokumen pendukung, dicocokkan ke kode saham, lalu dipindah ke
+  `Emiten/KODE/Dokumen Pendukung` dan masuk antrean `_Sistem/antrean_ekstrak.json`.
+- Workflow **Ekstrak dokumen pendukung** (`.github/workflows/ekstrak.yml`, perintah `python main.py ekstrak`) dipicu
+  Apps Script `InboxWatcher.gs` tiap 5 menit, 24 jam. Satu permintaan Gemini per dokumen (PDF utuh). Kuota habis
+  (HTTP 429) = antrean menunggu sampai `retry_after`, lalu dicoba lagi otomatis.
+- Gemini hanya mengambil informasi di luar laporan keuangan (harga, volume, target, aksi korporasi, proyek, regulasi,
+  strategi, risiko) dengan halaman dan kutipan asli. **Setiap kutipan dicocokkan kode ke teks asli halaman PDF**, dan
+  angka di kalimat wajib ada di kutipan; yang tidak cocok tidak dipakai narasi.
+- Hasil: `<nama>.facts.json` per dokumen dan `_indeks.json` per emiten. Narasi memakai fakta yang relevan dengan tahun
+  periode (atau bersifat ke depan), dengan nomor pangkat dan sumber "Paparan Publik AADI, 06/03/2026, slide 12".
+- GitHub Secret baru: `GEMINI_API_KEY` (opsional `GEMINI_MODEL`, bawaan `gemini-2.5-flash`).

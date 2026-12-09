@@ -65,6 +65,17 @@ def cmd_process(args, tickers=None):
     return failed
 
 
+def cmd_ekstrak(args):
+    """Dokumen pendukung: pindahkan dari Inbox lalu ekstrak fakta (satu permintaan Gemini per dokumen)."""
+    from core import docs
+    from core.storage import get_storage
+    from core.sysfiles import watchlist
+    st = get_storage()
+    docs.route_support(st, watchlist())
+    q = docs.extract_pending(st, max_docs=args.max)
+    print(f"Antrean ekstraksi: {q.get('pending', 0)} dokumen menunggu; tunggu kuota sampai: {q.get('retry_after') or '-'}")
+
+
 def cmd_send(args=None):
     """Bot 3 tahap akhir: kirim antrean ke Discord berurutan per emiten."""
     from bot3_narrator import narrator
@@ -84,6 +95,8 @@ def main():
     p.add_argument("--force", action="store_true", help="hitung ulang & kirim ulang narasi")
     p.add_argument("--periods", help="dengan --force: periode yang dikirim ulang, mis. 3Q26")
     sub.add_parser("send")
+    e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
+    e.add_argument("--max", type=int, default=3)
     r = sub.add_parser("run-all")
     r.add_argument("--no-scrape", action="store_true")
     r.add_argument("--force", action="store_true")
@@ -99,6 +112,8 @@ def main():
             failed = cmd_process(args)
         elif args.cmd == "send":
             cmd_send(args)
+        elif args.cmd == "ekstrak":
+            cmd_ekstrak(args)
         else:
             args.tickers = None
             tickers = cmd_collect(args)

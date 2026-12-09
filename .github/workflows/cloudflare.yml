@@ -14,6 +14,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Pastikan subdomain workers.dev terdaftar
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/subdomain"
+          cur=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "$api" | jq -r '.result.subdomain // empty')
+          if [ -z "$cur" ]; then
+            for name in vsi-research vsi-research-bot vsi-sekuritas-bot vsi-bot-$RANDOM; do
+              ok=$(curl -s -X PUT -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+                   --data "{\"subdomain\":\"$name\"}" "$api" | jq -r '.success')
+              if [ "$ok" = "true" ]; then cur=$name; break; fi
+            done
+          fi
+          echo "Subdomain workers.dev: $cur"
+          echo "ALAMAT WORKER: https://vsi-discord-bot.$cur.workers.dev"
       - name: Deploy Worker + secrets
         uses: cloudflare/wrangler-action@v3
         with:

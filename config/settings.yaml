@@ -159,3 +159,7 @@ market:
   # Harga saham harian (GetStockSummary-YYYYMMDD.json) dari folder Drive pengguna: HANYA DIBACA.
   # ID folder disimpan di GitHub Secret MARKET_FOLDER_ID.
   max_new_files_per_run: 60
+
+spreadsheet:                   # spreadsheet per rilis (v8): rumus hidup, Google Sheet publik (lihat saja)
+  publish: true
+  folder: "Publik"

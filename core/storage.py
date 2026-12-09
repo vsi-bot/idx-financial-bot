@@ -92,6 +92,10 @@ class LocalStorage(Storage):
     def folder_link(self, folder_id) -> str:
         return Path(folder_id).as_uri()
 
+    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+        f = self.upload(local_xlsx, folder_id, name + ".xlsx")
+        return "file://" + str(f["id"])
+
 
 # ============================================================ Google Drive
 FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -209,6 +213,28 @@ class DriveStorage(Storage):
     def folder_link(self, folder_id) -> str:
         return f"https://drive.google.com/drive/folders/{folder_id}"
 
+    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+        """Ubah .xlsx menjadi Google Sheet (rumus tetap hidup), bagikan 'siapa saja dengan link: lihat',
+        unduh/salin/cetak dimatikan untuk pelihat. Nama sama = isi ditimpa, link tetap."""
+        from googleapiclient.http import MediaFileUpload
+        GS = "application/vnd.google-apps.spreadsheet"
+        media = MediaFileUpload(str(local_xlsx), resumable=True,
+                                mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        q = f"'{folder_id}' in parents and name = '{self._esc(name)}' and mimeType = '{GS}' and trashed = false"
+        hit = self._exec(self.svc.files().list(q=q, fields="files(id)", supportsAllDrives=True,
+                                               includeItemsFromAllDrives=True)).get("files", [])
+        if hit:
+            fid = hit[0]["id"]
+            self._exec(self.svc.files().update(fileId=fid, media_body=media, supportsAllDrives=True))
+        else:
+            fid = self._exec(self.svc.files().create(body={"name": name, "parents": [folder_id], "mimeType": GS},
+                                                     media_body=media, fields="id", supportsAllDrives=True))["id"]
+            self._exec(self.svc.permissions().create(fileId=fid, body={"type": "anyone", "role": "reader"},
+                                                     supportsAllDrives=True))
+        self._exec(self.svc.files().update(fileId=fid, body={"copyRequiresWriterPermission": True},
+                                           supportsAllDrives=True))
+        return f"https://docs.google.com/spreadsheets/d/{fid}/edit?usp=sharing"
+
 
 # ============================================================ Jembatan Apps Script (tanpa Google Cloud Console)
 MAX_BRIDGE_BYTES = 35 * 1024 * 1024   # batas aman ukuran file lewat Apps Script
@@ -270,6 +296,11 @@ class BridgeStorage(Storage):
     def move(self, file_id, dest_folder_id, src_folder_id=None, new_name=None) -> dict:
         return self._call("move", file_id=file_id, dest_folder_id=dest_folder_id,
                           src_folder_id=src_folder_id, new_name=new_name)
+
+    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+        import base64
+        return self._call("publish_sheet", folder_id=folder_id, name=name,
+                          data=base64.b64encode(Path(local_xlsx).read_bytes()).decode())["url"]
 
     def folder_link(self, folder_id) -> str:
         return f"https://drive.google.com/drive/folders/{folder_id}"

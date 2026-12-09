@@ -316,3 +316,13 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
 - Hasil: `<nama>.facts.json` per dokumen dan `_indeks.json` per emiten. Narasi memakai fakta yang relevan dengan tahun
   periode (atau bersifat ke depan), dengan nomor pangkat dan sumber "Paparan Publik AADI, 06/03/2026, slide 12".
 - GitHub Secret baru: `GEMINI_API_KEY` (opsional `GEMINI_MODEL`, bawaan `gemini-2.5-flash`).
+
+## v8 - Spreadsheet per rilis (rumus hidup)
+
+- Tiap rilis (emiten + periode) mendapat Google Sheet sendiri di `Publik/KODE/` ("siapa saja dengan link: lihat",
+  unduh/salin/cetak dimatikan untuk pelihat). Link-nya ikut di pesan Discord.
+- Isi: **Tabel** (sama dengan gambar, semua sel rumus), **Analisis** (margin, kontribusi komponen, jembatan laba YoY
+  & QoQ, rekonsiliasi komponen = total), **Penyesuaian** (pos sekali terjadi + tarif pajak tanpa pos itu),
+  **Historis PBV** (BVPS & PBV berupa rumus), **Rincian Lengkap**, **Data** (angka laporan apa adanya).
+- Kode: `bot2_extractor/release_book.py`; publikasi: `storage.publish_sheet` (aksi `publish_sheet` di `DriveBridge.gs`).
+- Pengaturan: `spreadsheet.publish`, `spreadsheet.folder`.

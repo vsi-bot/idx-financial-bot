@@ -111,7 +111,8 @@ frameworks:
   cfo_to_profit_warn: 0.7     # arus kas operasi / laba < 0,7 -> watch item
   wc_days_change: 10          # perubahan hari modal kerja > 10 hari -> dinarasikan
 learning:
-  gate_pct: 10.0              # perubahan baru hanya diadopsi bila penyimpangan <= 10% terhadap golden set
+  gate_pct: 5.0               # penyimpangan <= 5% terhadap golden set: lolos
+  warn_pct: 8.0               # 5-8%: lolos dengan tanda di log; > 8%: perubahan tidak diadopsi
   recurring_min_quarters: 3   # pos muncul >= 3 dari 4 kuartal terakhir -> dianggap rutin (bukan one-off)
 
 send_window:
@@ -153,3 +154,8 @@ highlight:
   cf_growth_pct: 50           # arus kas berubah >= 50% atau berbalik arah (dan >= 25% dari arus kas operasi)
   cf_min_share_cfo: 0.25
   use_qoq: true               # lonjakan yang hanya terlihat di QoQ juga diberi blok hijau
+
+market:
+  # Harga saham harian (GetStockSummary-YYYYMMDD.json) dari folder Drive pengguna: HANYA DIBACA.
+  # ID folder disimpan di GitHub Secret MARKET_FOLDER_ID.
+  max_new_files_per_run: 60

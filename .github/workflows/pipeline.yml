@@ -42,11 +42,12 @@ env:
   DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
   BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
   BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+  MARKET_FOLDER_ID: ${{ secrets.MARKET_FOLDER_ID }}   # folder harga saham harian (hanya dibaca)
   PYTHONUNBUFFERED: "1"
 
 jobs:
   gate:
-    name: Gerbang mutu (golden set, toleransi 10%)
+    name: Gerbang mutu (golden set, toleransi 5%, tanda 5-8%)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

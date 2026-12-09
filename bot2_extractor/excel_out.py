@@ -96,7 +96,7 @@ def write_view_sheet(wb: Workbook, table: dict, company: str, ticker: str, curre
     r += 1
     ws.cell(row=r, column=1, value="Source: Company (IDX), processed by Victoria Sekuritas Indonesia | "
                                    "Green rows = main drivers / significant changes").font = Font(name=F, size=9, bold=True)
-    notes = [view.get("note")] if view.get("note") else []
+    notes = [n for n in (view.get("pbv_note"), view.get("note")) if n]
     notes.append("Quarterly figures = current cumulative minus previous cumulative. n.m. = not meaningful. "
                  "Full ratios (DuPont, coverage, working capital) are in the 'Analisis' sheet.")
     for i, n in enumerate(notes, start=1):

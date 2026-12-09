@@ -83,6 +83,15 @@ def run(ticker: str, force: bool = False) -> dict:
         _override_bank_noncore(parsed, notes_found)
         store.ingest(data, parsed, segments, sig)
         data["periods"][p.key]["evidence"] = _evidence(parsed, notes_found)
+        # tanggal rilis (untuk PBV tanpa melihat ke depan) & kurs dari laporan itu sendiri (laporan USD)
+        from datetime import date as _date
+        ent = data["periods"][p.key]
+        ent["release_date"] = parsed.get("release_date") or ent.get("release_date") or _date.today().isoformat()
+        fx = parsed.get("fx_rate")
+        if not fx and parsed.get("currency", "IDR") != "IDR" and pdf:
+            from core.market import fx_from_pdf
+            fx = fx_from_pdf(local_p)
+        ent["fx"] = fx
         from core.sysfiles import structure_notes
         manual = structure_notes().get((ticker, p.label))
         if manual:
@@ -103,6 +112,11 @@ def run(ticker: str, force: bool = False) -> dict:
 
     if not data["periods"]:
         return data
+    try:                                          # harga & PBV terkini (cache data pasar milik bot, read-only ke sumber)
+        from core import market
+        market.attach(data, market.load_cache(st))
+    except Exception as e:  # pragma: no cover
+        log.warning("%s: data pasar tidak terpasang: %s", ticker, e)
     if updated or force or not st.find(base, workbook_name(ticker)):
         tables = []
         for pk in sorted(data["periods"]):

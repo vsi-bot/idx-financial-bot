@@ -356,6 +356,14 @@ def extract_pending(st, max_docs: int = 10) -> dict:
     todo = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")][:max_docs]
     touched = set()
     for fid, d in todo:
+        fname = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
+        try:                                      # sudah pernah diekstrak (antrean sempat tidak tersimpan)? lewati
+            if st.find(d["folder"], fname):
+                d.update(status="selesai", vver=d.get("vver", VVER))
+                save_queue(st, q)
+                continue
+        except Exception:
+            pass
         local = cfg.WORK_DIR / f"doc_{re.sub(r'[^A-Za-z0-9_-]', '_', fid)[-60:]}.pdf"
         try:
             st.download(fid, local)
@@ -397,6 +405,7 @@ def extract_pending(st, max_docs: int = 10) -> dict:
         d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=now.isoformat(), vver=VVER)
         d.pop("error", None)
         touched.add(d["ticker"])
+        save_queue(st, q)                         # simpan progres per dokumen
         log.info("%s: %d fakta, %d terverifikasi.", d["name"], len(facts), ok)
         try:
             local.unlink()

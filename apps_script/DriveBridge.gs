@@ -128,7 +128,7 @@ const BRIDGE_ACTIONS_ = {
     } else {
       id = Drive.Files.create({ name: r.name, parents: [r.folder_id], mimeType: GS }, blob,
                               { supportsAllDrives: true, fields: 'id' }).id;
-      DriveApp.getFileById(id).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      Drive.Permissions.create({ type: 'anyone', role: 'reader' }, id, { supportsAllDrives: true });
     }
     Drive.Files.update({ copyRequiresWriterPermission: true }, id, null, { supportsAllDrives: true });
     return { id: id, url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit?usp=sharing' };

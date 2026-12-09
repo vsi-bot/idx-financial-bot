@@ -343,6 +343,10 @@ def extract_pending(st, max_docs: int = 3) -> dict:
         log.warning("GEMINI_API_KEY belum diisi: ekstraksi dokumen dilewati.")
         return q
     from bot2_extractor import store
+    for d in q["docs"].values():                  # gagal karena gangguan layanan (versi lama) -> dicoba lagi sekali
+        if d.get("status") == "gagal" and not d.get("revived") and \
+                re.search(r"\b(404|50[0-4])\b|timed out", d.get("error") or "", re.I):
+            d.update(status="coba_lagi", attempts=0, revived=True)
     reverify(st, q)
     todo = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")][:max_docs]
     touched = set()

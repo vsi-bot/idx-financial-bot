@@ -326,3 +326,13 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   **Historis PBV** (BVPS & PBV berupa rumus), **Rincian Lengkap**, **Data** (angka laporan apa adanya).
 - Kode: `bot2_extractor/release_book.py`; publikasi: `storage.publish_sheet` (aksi `publish_sheet` di `DriveBridge.gs`).
 - Pengaturan: `spreadsheet.publish`, `spreadsheet.folder`.
+
+## v8 - Perintah slash Discord: /pdf, /word, /excel
+
+- `/pdf kode:AADI [periode:3Q26]` -> tabel ringkas + highlight (PDF); `/word` -> sama dalam Word; `/excel` ->
+  spreadsheet dengan rumus. Periode boleh `1Q26`, `9M26`, `FY25`; kosong = terbaru. Periode tak tersedia -> bot
+  membalas daftar periode yang ada. Hanya di channel yang tersambung webhook rilis; semua anggota server boleh memakai.
+- Alur: Discord -> Cloudflare Worker (`cloudflare/worker.js`, verifikasi + balasan "sedang diproses") -> GitHub
+  workflow `perintah.yml` (`python main.py perintah`) -> file dibalas lewat token interaksi (tanpa token bot).
+- PDF/Word memakai narasi yang sama dengan yang terkirim ke Discord (`<KODE>_<periode>_terkirim.json` di folder periode).
+- Pendaftaran perintah: workflow **Daftarkan perintah Discord** (sekali). Secrets: `DISCORD_APP_ID`, `DISCORD_BOT_TOKEN`.

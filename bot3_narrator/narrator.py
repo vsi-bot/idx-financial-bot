@@ -252,6 +252,16 @@ def send_outbox() -> int:
                           "fix": "cek GitHub Secret DISCORD_WEBHOOK_URL (webhook masih aktif?); laporan dicoba ulang otomatis"})
             failed_send = True
             continue
+        try:                                     # versi terkirim (dipakai perintah /pdf /word di Discord)
+            sent = {"title": item["title"], "paragraphs": item["paragraphs"], "sheet_url": item.get("sheet_url"),
+                    "footer": item["footer"], "image": item["image"]}
+            P_ = Period.parse_key(item["period"])
+            pf_ = st.folder(period_path(item["ticker"], P_))
+            js_ = cfg.WORK_DIR / f"{item['ticker']}_{P_.label}_terkirim.json"
+            js_.write_text(json.dumps(sent, ensure_ascii=False, indent=1), encoding="utf-8")
+            st.upload(js_, pf_, js_.name, "application/json")
+        except Exception as e:
+            log.info("Versi terkirim tidak tersimpan: %s", e)
         if item.get("_move_answer"):
             a_id, a_dest, a_src = item.pop("_move_answer")
             st.move(a_id, a_dest, a_src)

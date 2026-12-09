@@ -1,0 +1,21 @@
+name: Daftarkan perintah Discord
+
+# Jalankan SEKALI setelah bot diundang ke server (atau saat daftar perintah diubah).
+on:
+  workflow_dispatch:
+
+jobs:
+  daftar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DISCORD_APP_ID: ${{ secrets.DISCORD_APP_ID }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests PyYAML
+      - run: python -c "from bot3_narrator import commands; commands.register()"

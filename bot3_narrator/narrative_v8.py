@@ -132,7 +132,7 @@ class V8(V7):
             if one and it["gi"] == 0:
                 base += f", terutama {soft_lower(short_label(one[0]['label_id']))} sebesar " \
                         f"{F.money(one[0]['cur'], how='note')} yang bersifat sekali terjadi"
-            why = self.doc_why("pajak", "aksi_korporasi")
+            why = self.doc_why("pajak")
             if why:
                 base += f" ({why})"
         return base
@@ -188,7 +188,41 @@ class V8(V7):
             ph = _say(lambda: self.comp(opp[0], None))
             if ph:
                 s += f", tetapi diimbangi {ph}"
+        if not drv and abs(self.g("revenue") or 0) >= FLAT:        # tanpa rincian segmen: alasan dari dokumen
+            why = self.doc_why("pendapatan", "volume", "harga", "bisnis")
+            if why:
+                s += f", seiring {why[:1].lower() + why[1:]}"
         return s + "."
+
+    def p_operating(self):
+        """Laba operasional (dipakai bila tidak ada laba kotor, mis. telekomunikasi/jasa)."""
+        if self.v("r_gross_profit") is not None and self.v("r_gross_profit", 0) is not None:
+            return None
+        F = self.F
+        s = _say(lambda: self.line("Laba operasional", "operating_profit"))
+        if not s:
+            return None
+        a, b = self.v("r_operating_profit", 0), self.v("r_operating_profit")
+        if a is not None and b is not None and abs(dbps(a, b)) >= 0.005:
+            s += (f", sehingga margin laba operasional {'membaik' if b > a else 'menyempit'} menjadi "
+                  f"{F.level(b, ('r_operating_profit', 1))} ({F.bps(dbps(a, b))})")
+        go, gr = self.g("opex"), self.g("revenue")
+        if go is not None and gr is not None and abs(go - gr) >= 0.01:
+            s += (f", karena beban usaha naik lebih cepat ({F.pct(go, signed=True)}) daripada pendapatan"
+                  if go > gr else f", karena beban usaha naik lebih lambat ({F.pct(go, signed=True)}) daripada pendapatan")
+        why = self.doc_why("biaya", "margin", "operasional")
+        return s + (f". {why[:1].upper() + why[1:]}" if why else "") + "."
+
+    def p_cash(self):
+        g = self.g("cf_cfo")
+        if g is None or abs(g) < 0.05:
+            return None
+        return _say(lambda: self.line("Arus kas operasi", "cf_cfo")) and self.line("Arus kas operasi", "cf_cfo") + "."
+
+    def p_business(self):
+        """Satu poin perkembangan bisnis/aksi korporasi dari dokumen perusahaan (bila ada)."""
+        why = self.doc_why("aksi_korporasi", "proyek", "strategi", "bisnis")
+        return (why[:1].upper() + why[1:] + ".") if why else None
 
     def p_margin(self):
         F = self.F
@@ -252,7 +286,9 @@ class V8(V7):
                 s += f", sehingga kas akhir periode mencapai {F.money(end['vals'][1], how='cash')}"
             self.watch.append((1, f"Rencana penggunaan kas dari {soft_lower(short_label(d['label_id']))}."))
             return s + "."
-        hl = [r for r in self.vrows() if r.get("why") == "bs" and isinstance(r["growth"][0], float)]
+        hl = [r for r in self.vrows() if r.get("why") == "bs" and isinstance(r["growth"][0], float)] or \
+            [r for r in self.vrows() if str(r.get("key", "")).startswith("bs_") and r["fmt"] == "num"
+             and isinstance(r["growth"][0], float) and abs(r["growth"][0]) >= 0.05]
         if hl:
             r = max(hl, key=lambda r: abs(r["growth"][0]))
             return (f"{self.bs_id(r['key'])} {self.grow(r['growth'][0], 'YtD')} menjadi "
@@ -335,12 +371,12 @@ class V8(V7):
             pts = [other, _say(self.p_bank_nii), _say(self.p_bank_cost), _say(self.p_profit),
                    _say(self.p_quarter), _say(self.p_bank_loans)]
         else:
-            pts = [_say(self.p_revenue), _say(self.p_margin), _say(self.p_profit), _say(self.p_quarter),
-                   _say(self.p_balance)]
+            pts = [_say(self.p_revenue), _say(self.p_margin), _say(self.p_operating), _say(self.p_profit),
+                   _say(self.p_quarter), _say(self.p_balance), _say(self.p_cash), _say(self.p_business)]
         pts = [p for p in pts if p][:6]
         tgt = self.doc_why("target")                 # target perusahaan dari dokumen pendukung
         if tgt:
-            self.watch.append((1, f"Realisasi kinerja dibandingkan {tgt[:1].lower() + tgt[1:]}."))
+            self.watch.append((1, f"{tgt[:1].upper() + tgt[1:]}."))
         body = "\n".join("• " + p for p in pts)
         paras = [body] if body else []
         w = self.watch_items().replace("**Hal yang perlu diperhatikan**", "**Perlu diperhatikan**")

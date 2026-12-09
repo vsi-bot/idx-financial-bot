@@ -95,6 +95,8 @@ def main():
     p.add_argument("--force", action="store_true", help="hitung ulang & kirim ulang narasi")
     p.add_argument("--periods", help="dengan --force: periode yang dikirim ulang, mis. 3Q26")
     sub.add_parser("send")
+    sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
+    sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
     e.add_argument("--max", type=int, default=3)
     r = sub.add_parser("run-all")
@@ -114,6 +116,12 @@ def main():
             cmd_send(args)
         elif args.cmd == "ekstrak":
             cmd_ekstrak(args)
+        elif args.cmd == "perintah":
+            from bot3_narrator import commands
+            commands.run_from_env()
+        elif args.cmd == "daftar-perintah":
+            from bot3_narrator import commands
+            commands.register()
         else:
             args.tickers = None
             tickers = cmd_collect(args)

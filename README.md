@@ -291,3 +291,13 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
   bintang (`*`, `**`) pada baris yang dirujuk. Pengaturan: `table.font_boost_pt`, `table.width_factor`,
   `table.footnote_scale`, `table.label_chars`.
 - Perbaikan kuartalan: segmen baru di tengah tahun tidak lagi tergabung ke "Others".
+
+## v8 - Narasi poin ringkas
+
+- `narrative.style: "poin"` (bawaan): judul, 5-6 poin highlight, **Perlu diperhatikan**, catatan kaki bernomor pangkat.
+  Pola "naik sebesar X% YoY menjadi [nilai]", kontribusi komponen (0-100%), jembatan laba untuk laba bersih,
+  satu poin kuartalan (QoQ), satu poin neraca. Kode: `bot3_narrator/narrative_v8.py`.
+- Angka dari luar laporan keuangan (dokumen perusahaan, berita) hanya boleh di kalimat bernomor pangkat, dan nomornya
+  wajib ada di catatan kaki dengan link atau nama dokumen (`facts.footnote_problems`, `facts.unsourced`).
+- Pertanyaan "kenapa" per sektor: `config/pertanyaan_sektor.yaml` (dipakai prompt antrean Claude dan ekstraksi dokumen).
+- Prompt antrean Claude memakai format poin, daftar pertanyaan sektor, dan fakta dokumen perusahaan (bila ada).

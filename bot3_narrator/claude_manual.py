@@ -147,6 +147,16 @@ def extra_numbers(table: dict, facts) -> None:
                         facts.money(b - a, how="delta")
                     except Exception:
                         pass
+        if r["kind"] == "comp" and r["fmt"] == "num" and r.get("parent"):   # kontribusi komponen (0-100%)
+            par = next((x for x in view["rows"] if x.get("key") == r["parent"]), None)
+            for ia, ib in ((0, 1), (2, 3)):
+                try:
+                    tot = par["vals"][ib] - par["vals"][ia]
+                    d = r["vals"][ib] - (r["vals"][ia] or 0)
+                    if tot and 0 < d / tot <= 1:
+                        facts.pct(d / tot, how="contrib")
+                except Exception:
+                    pass
         for g in r["growth"]:
             if not isinstance(g, (int, float)):
                 continue
@@ -201,6 +211,39 @@ def _format_block(table, P) -> str:
     style = cfg.SETTINGS.get("narrative", {}).get("style", "highlight")
     L = table["view"]["cols"][1] if table.get("view") else table["cols"][1]
     Lpy = table["view"]["cols"][0] if table.get("view") else table["cols"][0]
+    if style == "poin":
+        q = P.q_label
+        return f"""GAYA: highlight poin untuk nasabah, bisa dibaca dalam 5 menit. Hanya penggerak utama dan perubahan besar
+di emiten dan periode ini; satu poin satu pesan; urutan laba rugi lalu neraca. Tanpa sub-judul lain.
+
+# <judul: "{{KODE}} {L}: <inti kinerja>, <penyebab utama>", maks. 12 kata>
+
+• <poin 1>
+• <poin 2> ... (5-6 poin, sesuaikan kondisi perusahaan)
+
+**Perlu diperhatikan**
+1. <hal 1>
+2. <hal 2-3>
+
+¹ <Sumber, dd/mm/yyyy: https://...>   (atau: Laporan Tahunan KODE 2025, hlm. 86 / Paparan Publik, slide 12)
+
+POLA PENULISAN (wajib):
+- Poin pertama: "[Pos] naik/turun sebesar X% YoY menjadi [nilai] di {L}". Poin berikutnya tanpa periode:
+  "[Pos] naik sebesar X% YoY menjadi [nilai]". Kuartal: "Di {q}, laba bersih turun sebesar X% QoQ menjadi [nilai]".
+- JANGAN menulis "dari [nilai lama]" dan jangan menulis angka periode pembanding dalam kurung.
+- Komponen: "[komponen] yang naik sebesar X% YoY menjadi [nilai] (kontribusi Z%)". Kontribusi = porsi dari total
+  perubahan pos induknya; hanya bila 0-100%. Bila lewat 100% atau berlawanan arah: "naik ..., tetapi diimbangi ...".
+- Setiap komponen yang disebut wajib punya persen YoY. Komponen tanpa angka tahun lalu: tulis nilai + kontribusi
+  saja, JANGAN menulis "segmen baru" atau menjelaskan kenapa tidak ada YoY.
+- Pertumbuhan 100-200% tetap persen; di atas 200% tulis "N kali lipat". Jangan memakai kata "hanya".
+- Margin: "Margin laba kotor membaik/menyempit menjadi Y% (+N bps), karena ...".
+- Laba bersih memakai JEMBATAN LABA: sebut penopang utama, lalu berapa persen yang tergerus penekan utama
+  (atau untuk penurunan: penekan utama dulu, lalu berapa persen yang tertahan penopang). Pos < 10% tidak disebut.
+- Lapis kedua setiap poin adalah KENAPA (5W+1H bila ada): dari BUKTI PENYEBAB, DOKUMEN PERUSAHAAN, lalu berita.
+  Penyebab dari luar laporan keuangan WAJIB diberi nomor pangkat (¹ ² ³) di akhir kalimatnya, dengan sumber di
+  bagian paling bawah (judul/nama dokumen, tanggal, link atau halaman). Angka dari berita/dokumen HANYA boleh di
+  kalimat bernomor pangkat. Tanpa sumber: jangan menebak, cukup sebut mekanismenya.
+- Pos SEKALI TERJADI disebut demikian, dan dampaknya ke laba ke depan dijelaskan di Perlu diperhatikan."""
     if style == "highlight":
         return f"""GAYA: analis profesional tetapi sederhana, untuk nasabah awam yang waktunya terbatas (250-400 kata).
 Struktur WAJIB (tanpa sub-judul lain, JANGAN menulis judul "Narasi"):
@@ -272,7 +315,8 @@ ditulis "dari X% menjadi Y%" (tanpa bps). Pertumbuhan di atas 100% ditulis nomin
 <paragraf "Hal yang perlu dicermati pada {P.next().label}: (1) ...; (2) ...">"""
 
 
-def build_prompt(ticker, company, P, table, facts, rule_title, rule_paras, catalyst_items, banned) -> str:
+def build_prompt(ticker, company, P, table, facts, rule_title, rule_paras, catalyst_items, banned,
+                 subsector=None, doc_facts=None) -> str:
     extra_numbers(table, facts)
     _evidence_md(table, facts)                          # mendaftarkan angka bukti ke daftar resmi
     allowed = []
@@ -318,9 +362,24 @@ Judul usulan: {rule_title}
 
 {chr(10).join(rule_paras)}
 
-## KANDIDAT KATALIS DARI BERITA (boleh dipakai/ditambah dari pencarian web)
+## PERTANYAAN "KENAPA" UNTUK SEKTOR INI (jawab yang ada sumbernya saja; lewati yang tidak)
+{chr(10).join("- " + q for q in cfg.sector_questions(subsector)) or "- (umum)"}
+
+## DOKUMEN PERUSAHAAN (pubex, presentasi, annual report; prioritas di atas berita, wajib dirujuk dengan nomor pangkat)
+{_docs_md(doc_facts)}
+
+## KANDIDAT BERITA (boleh dipakai/ditambah dari pencarian web; wajib nomor pangkat + link di catatan kaki)
 {cats}
 """
+
+
+def _docs_md(doc_facts) -> str:
+    if not doc_facts:
+        return "- (belum ada dokumen pendukung terindeks)"
+    out = []
+    for f in doc_facts[:40]:
+        out.append(f"- [{f.get('topic', '-')}] {f.get('text', '').strip()} ← {f.get('source', '')}")
+    return "\n".join(out)
 
 
 def parse_answer(text: str):
@@ -363,16 +422,19 @@ def sanitize(body: str) -> str:
 
 
 def check_answer(title, paras, cat_block, allowed: set[str], template: str) -> list[str]:
-    from bot3_narrator.facts import BPS_RE, MONEY_RE, PCT_RE
+    from bot3_narrator.facts import BPS_RE, MONEY_RE, PCT_RE, footnote_problems, unsourced
     bad = []
     if not title:
         bad.append("judul tidak ada (baris pertama harus '# Judul')")
     text = "\n".join([title or ""] + paras)
     if re.search(r"(?:Rp|USD)\s?-\d", text, re.I):
         bad.append("nominal bertanda minus")
+    bad += footnote_problems(text)
+    if cfg.SETTINGS.get("narrative", {}).get("style") == "poin" and re.search(r"\bhanya\b", text, re.I):
+        bad.append("kata 'hanya' tidak dipakai di narasi")
     allowed_abs = {a.lstrip("+-") for a in allowed}
     for rx in (MONEY_RE, PCT_RE, BPS_RE):
-        for mt in rx.findall(text):
+        for mt in rx.findall(unsourced(text)):
             if mt not in allowed and mt.lstrip("+-") not in allowed_abs:
                 bad.append(f"angka di luar daftar resmi: {mt}")
     if re.search(r"\((?:\dQ|\dM|FY)\d{2}:\s*(?:Rp|USD)", text):
@@ -475,7 +537,8 @@ def suggestions(token: str, allowed: set[str], n: int = 3) -> list[str]:
 
 
 def _bad_tokens(text: str, allowed: set[str]) -> list[str]:
-    from bot3_narrator.facts import BPS_RE, MONEY_RE, PCT_RE
+    from bot3_narrator.facts import BPS_RE, MONEY_RE, PCT_RE, unsourced
+    text = unsourced(text)                    # kalimat bercatatan kaki boleh memuat angka dari sumbernya
     abs_ = {a.lstrip("+-") for a in allowed}
     out = []
     for rx in (MONEY_RE, PCT_RE, BPS_RE):

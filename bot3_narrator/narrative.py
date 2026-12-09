@@ -584,6 +584,10 @@ def watch_paragraph(c: Ctx, items):
 # ------------------------------------------------------------------ utama
 def build(table, store, note=None, wl=None):
     c = Ctx(table, store, wl)
+    if N.get("style", "poin") == "poin":                     # format v8: 5-6 poin ringkas -> perhatian -> catatan kaki
+        from bot3_narrator import narrative_v8
+        title, paras = narrative_v8.build(c, wl, (store.get("docs") or {}).get("facts"))
+        return title, [_polish(x) for x in paras if x], c.F
     if N.get("style", "highlight") == "highlight":           # format v7: Highlight -> narasi -> perhatian
         from bot3_narrator import narrative_v7
         title, paras = narrative_v7.build(c, wl)

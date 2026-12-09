@@ -101,8 +101,9 @@ def check(paragraphs: list[str], facts: Facts) -> list[str]:
     if re.search(r"(?:Rp|USD)\s?-\d", text, re.I):
         bad.append("format nominal negatif (Rp-xx)")
     known = {f["text"] for f in facts.items}
+    bad += footnote_problems(text)
     for rx in (MONEY_RE, PCT_RE, BPS_RE):
-        for mt in rx.findall(text):
+        for mt in rx.findall(unsourced(text)):
             if mt not in known:
                 bad.append(f"angka tidak terdaftar: {mt}")
     m = facts.t["m"]
@@ -121,3 +122,29 @@ def check(paragraphs: list[str], facts: Facts) -> list[str]:
     if facts.t.get("template", "").startswith("bank") and re.search(r"laba kotor|\bGPM\b|beban pokok", text, re.I):
         bad.append("istilah nonbank di narasi bank")
     return sorted(set(bad))
+
+
+# ------------------------------------------------------------ catatan kaki (sumber di luar laporan keuangan)
+SUPS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+_FN_LINE = re.compile(r"^\s*([⁰¹²³⁴⁵⁶⁷⁸⁹]+)\s+\S", re.M)
+
+
+def unsourced(text: str) -> str:
+    """Teks tanpa baris catatan kaki dan tanpa kalimat bertanda catatan kaki: angka di sisa teks wajib dari
+    laporan keuangan (daftar resmi); angka di kalimat bertanda boleh dari sumber yang dirujuk."""
+    body = "\n".join(ln for ln in text.split("\n") if not _FN_LINE.match(ln))
+    parts = re.split(r"(?<=[.!?])\s+|\n", body)
+    return "\n".join(p for p in parts if not re.search(f"[{SUPS}]", p))
+
+
+def footnote_problems(text: str) -> list[str]:
+    notes = {m.group(1): ln for ln in text.split("\n") for m in [_FN_LINE.match(ln)] if m}
+    body = "\n".join(ln for ln in text.split("\n") if not _FN_LINE.match(ln))
+    bad = []
+    for mk in set(re.findall(f"[{SUPS}]+", body)):
+        if mk not in notes and not all(ch in notes for ch in mk):   # '³⁴' = rujukan 3 dan 4
+            bad.append(f"catatan kaki {mk} tidak punya sumber di bagian bawah")
+    for mk, ln in notes.items():
+        if not re.search(r"https?://|Laporan Tahunan|Paparan Publik|Presentasi|Siaran Pers|hlm\.|slide", ln, re.I):
+            bad.append(f"catatan kaki {mk} tanpa link atau nama dokumen")
+    return bad

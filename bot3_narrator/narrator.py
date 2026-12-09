@@ -114,7 +114,7 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
         from bot3_narrator import catalysts as cat_mod
         cat_items = cat_mod.fetch(ticker, data.get("name", ticker))
         ctext = cat_mod.to_text(cat_items)
-        if ctext:
+        if ctext and cfg.SETTINGS.get("narrative", {}).get("style") != "poin":   # v8: berita lewat catatan kaki
             ctext = narrative._register_numbers(facts, ctext, convert=False)
             last = paras[-1] if paras else ""
             pos = len(paras) - 1 if last.startswith(("Hal yang", "Ke depan", "Fokus pemantauan", "**Yang perlu dipantau",
@@ -144,7 +144,8 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             from datetime import timezone
             from core.sysfiles import style_replacements
             prompt = cmn.build_prompt(ticker, data.get("name", ticker), P, table, facts, title, paras, cat_items,
-                                      list(style_replacements().keys()))   # juga mendaftarkan angka tabel & bukti
+                                      list(style_replacements().keys()),   # juga mendaftarkan angka tabel & bukti
+                                      data.get("subsector"), (data.get("docs") or {}).get("facts"))
             pf_ = cfg.WORK_DIR / f"{ticker}_{P.label}.md"
             pf_.write_text(prompt, encoding="utf-8")
             st.upload(pf_, st.folder(f"{cfg.FOLDERS['system']}/{cmn.CM.get('prompt_folder', 'untuk_claude')}"), pf_.name, "text/markdown")

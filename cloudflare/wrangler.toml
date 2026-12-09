@@ -1,0 +1,9 @@
+# Worker penerima perintah slash Discord (/pdf /word /excel). Di-deploy otomatis oleh workflow
+# .github/workflows/cloudflare.yml memakai GitHub Secrets (tidak perlu membuka dashboard Cloudflare).
+name = "vsi-discord-bot"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[vars]
+GH_REPO = "vsi-bot/idx-financial-bot"

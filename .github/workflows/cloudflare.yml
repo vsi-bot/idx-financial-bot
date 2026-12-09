@@ -1,0 +1,29 @@
+name: Deploy Cloudflare Worker
+
+# Membuat/memperbarui Worker "vsi-discord-bot" beserta rahasianya dari GitHub Secrets.
+# Jalan otomatis bila cloudflare/** berubah, atau manual lewat tombol "Run workflow".
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["cloudflare/**"]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Worker + secrets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy
+          secrets: |
+            DISCORD_PUBLIC_KEY
+            GH_TOKEN
+        env:
+          DISCORD_PUBLIC_KEY: ${{ secrets.DISCORD_PUBLIC_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}

@@ -338,6 +338,9 @@ class V8(V7):
             pts = [_say(self.p_revenue), _say(self.p_margin), _say(self.p_profit), _say(self.p_quarter),
                    _say(self.p_balance)]
         pts = [p for p in pts if p][:6]
+        tgt = self.doc_why("target")                 # target perusahaan dari dokumen pendukung
+        if tgt:
+            self.watch.append((1, f"Realisasi kinerja dibandingkan {tgt[:1].lower() + tgt[1:]}."))
         body = "\n".join("• " + p for p in pts)
         paras = [body] if body else []
         w = self.watch_items().replace("**Hal yang perlu diperhatikan**", "**Perlu diperhatikan**")

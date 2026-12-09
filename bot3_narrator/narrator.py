@@ -94,6 +94,12 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
                 activity.add(f"{ticker} {P.label}: WARN {c['name']} - {c['detail']}", "warn")
 
         try:
+            try:                                  # fakta terverifikasi dari dokumen pendukung (annual report, pubex)
+                from core import docs as _docs
+                data["docs"] = {"facts": _docs.load_facts(get_storage(), ticker, P)}
+            except Exception as e:
+                log.info("%s: dokumen pendukung tidak terbaca: %s", ticker, e)
+                data["docs"] = {"facts": []}
             title, paras, facts = narrative.build(table, data, notes.get((ticker, P.label)), wl)
         except ValueError as e:                     # jembatan laba tidak menjumlah, dll.
             hold(P, f"narasi tidak konsisten: {e}", "periksa pemetaan pos laba di Excel; hubungi pengembang bila berulang")

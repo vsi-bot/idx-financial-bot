@@ -41,6 +41,8 @@ class _ReadOnly:
 def sync(st, tickers: list[str]) -> dict:
     """Baca file harian baru dari folder sumber (read-only) dan perbarui cache bot. Mengembalikan cache."""
     folder_id = os.environ.get("MARKET_FOLDER_ID", "").strip()
+    m = re.search(r"folders/([A-Za-z0-9_-]{20,})", folder_id) or re.search(r"([A-Za-z0-9_-]{25,})", folder_id)
+    folder_id = m.group(1) if m else folder_id          # boleh diisi ID atau link folder lengkap
     cache = st.read_json(cfg.FOLDERS["system"], CACHE, default={"files": [], "px": {}}) or {"files": [], "px": {}}
     if not folder_id:
         log.info("MARKET_FOLDER_ID belum diisi: PBV dilewati.")

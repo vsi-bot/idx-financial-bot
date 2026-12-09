@@ -172,6 +172,9 @@ def main():
                     for ws in wb.worksheets[:12]:
                         cells = [c for row in ws.iter_rows(min_row=1, max_row=4, max_col=3, values_only=True) for c in row if c]
                         print("  SHEET:", ws.title, "|", str(cells)[:200])
+                        if ws.title in ("1000000m", "3311000m", "3210000m"):
+                            for i, row in enumerate(ws.iter_rows(min_row=1, max_row=14, max_col=6, values_only=True)):
+                                print("    ROW", i + 1, [str(c)[:40] if c is not None else None for c in row])
         elif args.cmd == "perintah":
             from bot3_narrator import commands
             commands.run_from_env()

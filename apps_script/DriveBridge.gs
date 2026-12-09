@@ -114,6 +114,26 @@ const BRIDGE_ACTIONS_ = {
     return Utilities.base64Encode(DriveApp.getFileById(r.file_id).getBlob().getBytes());
   },
 
+  // Spreadsheet per rilis: .xlsx diubah menjadi Google Sheet (rumus tetap hidup), dibagikan "siapa saja dengan link:
+  // lihat", unduh/salin/cetak dimatikan untuk pelihat. Nama sama = isi ditimpa, link tetap.
+  publish_sheet: function (r) {
+    const GS = 'application/vnd.google-apps.spreadsheet';
+    const blob = Utilities.newBlob(Utilities.base64Decode(r.data),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', r.name + '.xlsx');
+    const existing = bridgeList_(r.folder_id, " and name = '" + bridgeEsc_(r.name) + "' and mimeType = '" + GS + "'");
+    let id;
+    if (existing.length) {
+      id = existing[0].id;
+      Drive.Files.update({}, id, blob, { supportsAllDrives: true });
+    } else {
+      id = Drive.Files.create({ name: r.name, parents: [r.folder_id], mimeType: GS }, blob,
+                              { supportsAllDrives: true, fields: 'id' }).id;
+      DriveApp.getFileById(id).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    }
+    Drive.Files.update({ copyRequiresWriterPermission: true }, id, null, { supportsAllDrives: true });
+    return { id: id, url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit?usp=sharing' };
+  },
+
   move: function (r) {
     const file = DriveApp.getFileById(r.file_id);
     if (r.new_name) file.setName(r.new_name);

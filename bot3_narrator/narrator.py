@@ -132,6 +132,16 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             continue
         img = cfg.WORK_DIR / f"{ticker}_{P.label}_table.png"
         table_image.render(table, data.get("name", ticker), ticker, data["currency"], img)
+        sheet_url = None
+        if cfg.SETTINGS.get("spreadsheet", {}).get("publish", True):   # spreadsheet per rilis (rumus hidup, publik)
+            try:
+                from bot2_extractor import release_book
+                xl = cfg.WORK_DIR / f"{ticker}_{P.label}_rilis.xlsx"
+                release_book.build(xl, table, data)
+                pub = st.folder(f"{cfg.SETTINGS.get('spreadsheet', {}).get('folder', 'Publik')}/{ticker}")
+                sheet_url = st.publish_sheet(xl, pub, f"{ticker} {P.label} - Tabel Laporan Keuangan")
+            except Exception as e:
+                log.warning("%s %s: spreadsheet rilis gagal dibuat: %s", ticker, P.label, e)
         footer = f"Sumber: IDX | {data.get('name', ticker)} | Data: {P.cum_label} & {P.q_label}"
 
         # arsip di folder periode emiten
@@ -166,7 +176,7 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
                          f"{timewin.fmt(dl)}; lewat tenggat = narasi otomatis).", "info")
         item = {"ticker": ticker, "period": pk, "title": title, "paragraphs": paras, "footer": footer,
                 "image": img.name, "reason": reason, "q_available": table["q_available"], "status": table["status"],
-                "sig": sig, "key_values": kv, "await_claude_until": await_until,
+                "sig": sig, "key_values": kv, "await_claude_until": await_until, "sheet_url": sheet_url,
                 "allowed": sorted({f["text"] for f in facts.items}), "template": table["template"]}
         js = cfg.WORK_DIR / f"{ticker}_{P.label}.json"
         js.write_text(json.dumps(item, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -230,7 +240,10 @@ def send_outbox() -> int:
                 continue                         # tetap di antrean; dicek lagi pada putaran berikutnya
         img = cfg.WORK_DIR / item["image"]
         st.download(imgf["id"], img)
-        if not discord.report(item["title"], item["paragraphs"], img, [], item["footer"]):
+        paras_out = list(item["paragraphs"])
+        if item.get("sheet_url"):
+            paras_out.append(f"Spreadsheet lengkap (semua angka berupa rumus yang bisa ditelusuri): {item['sheet_url']}")
+        if not discord.report(item["title"], paras_out, img, [], item["footer"]):
             err = discord.LAST_ERROR or "galat tidak diketahui"
             activity.add(f"{item['ticker']} {Period.parse_key(item['period']).label}: GAGAL dikirim ke Discord - {err}. "
                          f"Laporan tetap di antrean dan dicoba lagi pada putaran berikutnya.", "error")

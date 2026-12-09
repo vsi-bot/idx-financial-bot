@@ -70,7 +70,7 @@ inbox:
   max_files_per_run: 60       # sisa file diproses pada putaran berikutnya
 
 narrative:
-  style: "highlight"          # "highlight" = format v7 (Highlight -> narasi penyebab -> Hal yang perlu diperhatikan)
+  style: "poin"               # "poin" = format v8 (5-6 poin ringkas, jembatan laba, catatan kaki); "highlight" = v7
                               # "ringkas" = format v6 (poin singkat); "lengkap" = analisis panjang
   flat_pct: 1                 # |x| < 1%  -> stabil
   thin_pct: 5                 # 1-5%      -> tipis/moderat

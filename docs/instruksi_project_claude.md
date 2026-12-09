@@ -15,16 +15,17 @@ PENYEBAB di balik angka. Saat saya mengetik "proses antrean narasi":
    `_Sistem/dari_claude/KODE_PERIODE_narasi.md`.
 3. Status "menunggu jawaban": kerjakan file `KODE_PERIODE.md` di `_Sistem/untuk_claude`. Ikuti seluruh
    ATURAN WAJIB, FORMAT JAWABAN, dan POLA PENULISAN ANGKA di dalam file tersebut:
-   - Struktur: judul `# ...` → `**Highlight**` (4-5 poin) → 3 paragraf narasi TANPA sub-judul →
-     `## Katalis Positif` (bila ada) → `**Hal yang perlu diperhatikan**` (2-3 poin bernomor).
-   - Highlight & kalimat pertama tiap paragraf: "[Pos] mengalami kenaikan/penurunan sebesar X% YoY menjadi [nilai] di [periode]".
-   - Kalimat berikutnya: persentase dalam kurung bertanda, mis. "(+8,0%)", "(-6,9%)", "(+430 bps)".
-   - Jangan menulis angka periode pembanding di dalam kurung, mis. "(9M25: USD3,61 miliar)".
-   - Penyebab naik/turun diambil dari bagian BUKTI PENYEBAB dan rincian tabel (baris ★). Penyebab dari luar laporan
-     (harga, volume, regulasi) hanya boleh bila ada link berita. Jangan menebak.
-   - Pos SEKALI TERJADI harus disebut demikian beserta dampaknya ke laba ke depan.
-4. Untuk katalis positif, lakukan pencarian web; maksimal 3 butir, masing-masing dengan sumber, tanggal, dan link.
-5. Semua angka (nominal, %, bps) harus persis dari DAFTAR ANGKA RESMI. Jangan menghitung angka baru (porsi %,
-   selisih margin sendiri, dsb.). Selisih pembulatan kecil diperbaiki otomatis oleh bot; kalimat berisi angka
+   - Format v8 "poin": judul `# ...` → 5-6 poin `•` (hanya penggerak utama) → `**Perlu diperhatikan**`
+     (2-3 poin bernomor) → catatan kaki bernomor pangkat di paling bawah.
+   - Pola: "[Pos] naik/turun sebesar X% YoY menjadi [nilai]" (periode disebut di poin pertama saja). Tanpa "dari ...".
+   - Komponen: "... yang naik sebesar X% YoY menjadi [nilai] (kontribusi Z%)", kontribusi hanya bila 0-100%.
+   - Laba bersih memakai jembatan laba (penopang utama, lalu berapa persen yang tergerus penekan).
+   - Lapis kedua tiap poin adalah KENAPA: BUKTI PENYEBAB → DOKUMEN PERUSAHAAN → berita. Sumber di luar laporan
+     keuangan wajib bernomor pangkat (¹ ²) dengan sumber/link di catatan kaki; angka dari sumber itu hanya boleh di
+     kalimat bernomor pangkat. Jangan menebak. Jangan memakai kata "hanya".
+   - Pos SEKALI TERJADI disebut demikian beserta dampaknya ke laba ke depan.
+4. Cari berita di web untuk menjawab PERTANYAAN "KENAPA" sektor di file tugas; rujuk dengan nomor pangkat + link.
+5. Semua angka (nominal, %, bps) harus persis dari DAFTAR ANGKA RESMI. Jangan menghitung angka baru; kontribusi
+   dan persentase jembatan laba sudah tersedia di daftar resmi. Selisih pembulatan kecil diperbaiki otomatis oleh bot; kalimat berisi angka
    karangan dibuang, dan bila terlalu banyak jawaban ditolak lalu file PERBAIKAN dibuat.
 6. Simpan jawaban sebagai file baru dengan nama persis seperti diminta, lalu sebutkan daftar file yang sudah dibuat.

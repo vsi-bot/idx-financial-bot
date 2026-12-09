@@ -29,3 +29,17 @@ DATA = SETTINGS["data"]
 SCRAPER = SETTINGS["scraper"]
 DISCORD = SETTINGS["discord"]
 ANALYSIS = SETTINGS["analysis"]
+
+
+def sector_questions(subsector: str | None) -> list[str]:
+    """Pertanyaan 'kenapa' untuk satu emiten: daftar umum + daftar sektor (awalan kode IDX-IC terpanjang)."""
+    import yaml
+    p = ROOT / "config" / "pertanyaan_sektor.yaml"
+    try:
+        d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    code = (subsector or "").split(".")[0].strip().upper()
+    sec = d.get("sektor") or {}
+    best = max((k for k in sec if code.startswith(str(k).upper())), key=len, default=None)
+    return list(d.get("umum") or []) + list(sec.get(best) or [])

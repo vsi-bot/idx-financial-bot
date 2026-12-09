@@ -1,0 +1,68 @@
+# Daftar pertanyaan "kenapa" per sektor (kode subsektor IDX-IC, cocok dari awalan terpanjang).
+# Dipakai untuk: (1) prompt narasi antrean Claude, (2) prompt ekstraksi dokumen pendukung (Gemini).
+# Jawaban hanya boleh dari dokumen perusahaan atau berita bersumber; bila tidak ada, pertanyaan dilewati.
+# Semua sektor juga memakai daftar "umum".
+
+umum:
+  - Apa penggerak utama pendapatan (harga, volume, segmen baru, akuisisi)?
+  - Kenapa margin berubah (biaya bahan, harga jual, efisiensi, bauran produk)?
+  - Adakah pos sekali terjadi (divestasi, penurunan nilai, pajak, selisih kurs)? Apa alasan dan dampaknya?
+  - Aksi korporasi apa yang terjadi (divestasi, akuisisi, obligasi, rights issue, buyback, dividen)? Kenapa dilakukan?
+  - Apa target/guidance perusahaan tahun ini dan seberapa jauh realisasinya?
+  - Berapa belanja modal dan untuk proyek apa? Kapan proyek mulai berkontribusi?
+  - Regulasi atau kebijakan pemerintah apa yang berdampak langsung ke kinerja?
+  - Apa risiko utama dan strategi keberlanjutan bisnis jangka panjang?
+
+sektor:
+  A1:   # Minyak, gas & batubara
+    - Berapa volume produksi dan penjualan, serta perubahannya?
+    - Berapa harga jual rata-rata (ASP) dan acuan harga (HBA, Newcastle, ICI, Brent)?
+    - Berapa nisbah kupas (strip ratio) dan biaya kas per ton?
+    - Bagaimana royalti/iuran berubah dan kenapa (tarif baru, harga)?
+    - Adakah gangguan operasional (cuaca, sungai, alat berat)?
+    - Bagaimana status RKAB dan kuota produksi?
+  A2:   # Energi alternatif
+    - Berapa kapasitas terpasang, faktor kapasitas, dan tarif jual listrik?
+    - Proyek pembangkit apa yang mulai beroperasi atau tertunda?
+  B:    # Barang baku
+    - Berapa volume penjualan dan harga jual (nikel, emas, semen, kimia, kertas)?
+    - Bagaimana biaya energi dan bahan baku berubah?
+    - Adakah smelter/pabrik baru dan tingkat utilisasinya?
+  C:    # Perindustrian
+    - Berapa kontrak baru dan nilai kontrak berjalan (order book)?
+    - Bagaimana permintaan dari sektor pelanggan utama?
+  D:    # Barang konsumen primer
+    - Berapa pertumbuhan volume vs kenaikan harga jual?
+    - Bagaimana harga bahan baku (CPO, gandum, gula, susu) dan kurs memengaruhi margin?
+    - Berapa jumlah gerai baru dan pertumbuhan penjualan toko yang sama (SSSG)?
+  E:    # Barang konsumen non-primer
+    - Bagaimana penjualan unit (otomotif, ritel) dan pangsa pasar?
+    - Bagaimana daya beli dan musim (Lebaran, akhir tahun) memengaruhi penjualan?
+  F:    # Kesehatan
+    - Berapa jumlah pasien/volume obat dan tarif?
+    - Rumah sakit atau fasilitas baru apa yang mulai beroperasi?
+  G1:   # Bank
+    - Kenapa NIM/margin bersih berubah (imbal hasil kredit, biaya dana)?
+    - Segmen kredit/pembiayaan mana yang paling tumbuh?
+    - Bagaimana kualitas aset (NPL/NPF, biaya kredit, coverage)?
+    - Bagaimana komposisi dana murah (CASA) dan biaya dana?
+    - Apa sumber pendapatan berbasis komisi/jasa yang tumbuh (emas, digital, bancassurance)?
+  G2:   # Pembiayaan
+    - Berapa penyaluran pembiayaan baru dan komposisinya?
+    - Bagaimana kualitas piutang (NPF) dan biaya dana?
+  G4:   # Asuransi
+    - Berapa premi bruto, klaim, dan hasil investasi?
+  H:    # Properti
+    - Berapa marketing sales dan target tahun ini?
+    - Proyek apa yang serah terima (pengakuan pendapatan) di periode ini?
+    - Bagaimana pendapatan berulang (mal, hotel, sewa) dan tingkat okupansi?
+  I:    # Teknologi
+    - Berapa pengguna aktif, nilai transaksi (GTV/GMV), dan take rate?
+    - Kapan mencapai titik impas (EBITDA positif)?
+  J:    # Infrastruktur
+    - Berapa volume lalu lintas/pelanggan dan tarif?
+    - Proyek apa yang mulai beroperasi, dan bagaimana pendanaannya?
+    - Untuk telekomunikasi: jumlah pelanggan, ARPU, dan lalu lintas data?
+  K:    # Transportasi & logistik
+    - Berapa volume angkutan, tarif, dan utilisasi armada?
+    - Bagaimana harga bahan bakar memengaruhi biaya?

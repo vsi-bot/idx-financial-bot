@@ -387,7 +387,7 @@ def dest_folder(it: dict) -> str:
 def backfill_summary(state) -> dict:
     bf = state.get("backfill") or {}
     files = [i for i in state["items"].values() if i.get("backfill")]
-    return {"selesai_tugas": len(set(bf.get("done", []))), "sisa_tugas": bf.get("remaining", "?"),
+    return {"selesai_tugas": len(set(bf.get("done", []))), "sisa_tugas": bf.get("remaining", "belum dihitung"),
             "file_masuk": sum(i["status"] == "selesai" for i in files),
             "file_antre": sum(i["status"] == "antre" for i in files), "mulai": bf.get("started", "")}
 

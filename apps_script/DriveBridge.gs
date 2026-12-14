@@ -128,10 +128,17 @@ const BRIDGE_ACTIONS_ = {
     } else {
       id = Drive.Files.create({ name: r.name, parents: [r.folder_id], mimeType: GS }, blob,
                               { supportsAllDrives: true, fields: 'id' }).id;
-      Drive.Permissions.create({ type: 'anyone', role: 'reader' }, id, { supportsAllDrives: true });
+      // public: false -> tetap privat (mis. spreadsheet progres scraper); bawaan: siapa saja dengan link boleh melihat
+      if (r.public !== false) Drive.Permissions.create({ type: 'anyone', role: 'reader' }, id, { supportsAllDrives: true });
     }
     Drive.Files.update({ copyRequiresWriterPermission: true }, id, null, { supportsAllDrives: true });
     return { id: id, url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit?usp=sharing' };
+  },
+
+  // Sama seperti publish_sheet, tetapi TIDAK dibagikan (hanya pemilik Drive). Dipakai spreadsheet progres scraper IDX.
+  publish_sheet_private: function (r) {
+    r.public = false;
+    return BRIDGE_ACTIONS_.publish_sheet(r);
   },
 
   move: function (r) {

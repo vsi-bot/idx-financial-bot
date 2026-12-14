@@ -92,7 +92,7 @@ class LocalStorage(Storage):
     def folder_link(self, folder_id) -> str:
         return Path(folder_id).as_uri()
 
-    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+    def publish_sheet(self, local_xlsx, folder_id, name, public: bool = True) -> str:
         f = self.upload(local_xlsx, folder_id, name + ".xlsx")
         return "file://" + str(f["id"])
 
@@ -213,7 +213,7 @@ class DriveStorage(Storage):
     def folder_link(self, folder_id) -> str:
         return f"https://drive.google.com/drive/folders/{folder_id}"
 
-    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+    def publish_sheet(self, local_xlsx, folder_id, name, public: bool = True) -> str:
         """Ubah .xlsx menjadi Google Sheet (rumus tetap hidup), bagikan 'siapa saja dengan link: lihat',
         unduh/salin/cetak dimatikan untuk pelihat. Nama sama = isi ditimpa, link tetap."""
         from googleapiclient.http import MediaFileUpload
@@ -229,8 +229,9 @@ class DriveStorage(Storage):
         else:
             fid = self._exec(self.svc.files().create(body={"name": name, "parents": [folder_id], "mimeType": GS},
                                                      media_body=media, fields="id", supportsAllDrives=True))["id"]
-            self._exec(self.svc.permissions().create(fileId=fid, body={"type": "anyone", "role": "reader"},
-                                                     supportsAllDrives=True))
+            if public:                                  # public=False: hanya pemilik Drive yang bisa membuka
+                self._exec(self.svc.permissions().create(fileId=fid, body={"type": "anyone", "role": "reader"},
+                                                         supportsAllDrives=True))
         self._exec(self.svc.files().update(fileId=fid, body={"copyRequiresWriterPermission": True},
                                            supportsAllDrives=True))
         return f"https://docs.google.com/spreadsheets/d/{fid}/edit?usp=sharing"
@@ -297,9 +298,10 @@ class BridgeStorage(Storage):
         return self._call("move", file_id=file_id, dest_folder_id=dest_folder_id,
                           src_folder_id=src_folder_id, new_name=new_name)
 
-    def publish_sheet(self, local_xlsx, folder_id, name) -> str:
+    def publish_sheet(self, local_xlsx, folder_id, name, public: bool = True) -> str:
         import base64
-        return self._call("publish_sheet", folder_id=folder_id, name=name,
+        # versi privat memakai aksi terpisah: jembatan lama yang belum diperbarui menolaknya (tidak diam-diam publik)
+        return self._call("publish_sheet" if public else "publish_sheet_private", folder_id=folder_id, name=name,
                           data=base64.b64encode(Path(local_xlsx).read_bytes()).decode())["url"]
 
     def folder_link(self, folder_id) -> str:

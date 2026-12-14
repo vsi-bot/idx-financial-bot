@@ -13,10 +13,19 @@ Windows Defender tidak disentuh.
 - Bila Cloudflare memblokir: Tahap 1 (curl_cffi) → Tahap 2 (Camoufox) → Tahap 3 (layanan scraping, opsional,
   hanya untuk file yang tertunda ≥20 menit, maks. 40 request/hari). Diblokir 3 putaran berturut-turut → bot
   pindah ke server GitHub baru (IP baru).
+- **Isi mundur otomatis 5 tahun**: dokumen lama emiten watchlist (laporan keuangan sejak 1Q21, annual report,
+  pubex, presentasi, siaran pers) diambil pelan-pelan dari yang **terbaru ke yang terlama**, memakai sisa kapasitas
+  setelah dokumen baru (maks. 12 cek + 20 file per putaran, tanpa Tahap 3). Perkiraan selesai ±2–4 hari kerja.
+  - Laporan keuangan periode 2025 ke atas → `Inbox/KODE/` (diolah Bot 1/2, narasi tidak dikirim karena di bawah 3Q26).
+  - Laporan keuangan sebelum 2025 → langsung ke `Emiten/KODE/Financial Update - xQyy` (arsip).
+  - Annual report tahun buku terakhir dan dokumen pendukung ≤180 hari → `Inbox/KODE/` (diekstrak Gemini).
+  - Dokumen pendukung lebih lama → `Emiten/KODE/Dokumen Pendukung/Arsip` (tidak masuk antrean Gemini).
+  - File >35 MB (sebagian annual report) tidak bisa lewat jembatan Drive; tercatat "gagal" di sheet Antrean.
+  - Pengaturan: `idx_scraper.backfill` di `config/settings.yaml` (`enabled: false` untuk berhenti, `years` untuk rentang).
 - **Mode tes** (bawaan): progres dikirim ke Discord tiap putaran. **Mode produksi**: hanya file baru + peringatan.
 - **Peringatan** dikirim bila file belum masuk Inbox 45 menit setelah terbit, atau bila IDX tidak terbaca 45 menit.
 - Semua tercatat di Google Sheet **`_Sistem/Progres Scraper IDX`** (privat): Status Emiten, Riwayat Run,
-  Riwayat File (termasuk menit sejak terbit), Antrean.
+  Riwayat File (termasuk menit sejak terbit), Antrean, Isi Mundur (kemajuan per emiten & jenis).
 
 ## Langkah manual (sekali saja)
 

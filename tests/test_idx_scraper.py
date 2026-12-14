@@ -1,5 +1,6 @@
 """Uji offline scraper IDX (tanpa internet, tanpa Drive asli): python tests/test_idx_scraper.py"""
 import io
+import re
 import json
 import os
 import sys
@@ -53,7 +54,7 @@ class FakeFx:
             self.failed |= {1, 2}
             raise Blocked("tiruan: diblokir")
         self.used.add(1)
-        if "GetAnnouncement" in url:
+        if "GetAnnouncement" in url and "kodeEmiten=&" in url:
             return json.dumps({"ResultCount": 3, "Replies": [
                 {"pengumuman": {"Id2": 1, "Kode_Emiten": "BBCA ", "JudulPengumuman": "Materi Public Expose Tahunan",
                                 "TglPengumuman": "2026-12-14T10:00:00"},
@@ -66,8 +67,27 @@ class FakeFx:
                 {"pengumuman": {"Id2": 4, "Kode_Emiten": "TLKM", "JudulPengumuman": "Penyampaian Laporan Keuangan Interim"},
                  "attachments": [{"FullSavePath": "https://evil.example.com/a.pdf"}]},
             ]}).encode(), 1
+        if "GetAnnouncement" in url and "kodeEmiten=BBCA" in url:      # isi mundur per emiten-tahun
+            if "dateFrom=2023" not in url:
+                return b'{"Replies": []}', 1
+            return json.dumps({"Replies": [
+                {"pengumuman": {"Id2": 9, "Kode_Emiten": "BBCA", "JudulPengumuman": "Materi Public Expose 2023",
+                                "TglPengumuman": "2023-08-01T10:00:00"},
+                 "attachments": [{"FullSavePath": "https://www.idx.co.id/StaticData/old/pubex23.pdf",
+                                  "OriginalFilename": "Pubex 2023.pdf"}]}]}).encode(), 1
+        if "GetFinancialReport" in url and "reportType=rda" in url:
+            y = re.search(r"year=(\d{4})", url).group(1)
+            if "kodeEmiten=BBCA" in url and y in ("2024", "2025"):
+                return json.dumps({"Results": [{"KodeEmiten": "BBCA", "Attachments": [
+                    {"File_Name": f"AR BBCA {y}.pdf", "File_Path": f"/Portals/0/StaticData/AR/AR_BBCA_{y}.pdf",
+                     "File_Size": 9}]}]}).encode(), 1
+            return b'{"Results": []}', 1
+        if "GetFinancialReport" in url and "kodeEmiten=BBCA" in url and "year=2022" in url and "periode=tw3" in url:
+            return json.dumps({"Results": [{"KodeEmiten": "BBCA", "Attachments": [
+                {"File_Name": "FinancialStatement-2022-III-BBCA.xlsx",
+                 "File_Path": "/Portals/0/StaticData/old/FinancialStatement-2022-III-BBCA.xlsx", "File_Size": 5}]}]}).encode(), 1
         if "GetFinancialReport" in url:
-            if "kodeEmiten=BBCA" in url and "periode=tw3" in url:
+            if "kodeEmiten=BBCA" in url and "periode=tw3" in url and "year=2026" in url:
                 return json.dumps({"Results": [{"KodeEmiten": "BBCA", "Attachments": [
                     {"File_Name": "FinancialStatement-2026-III-BBCA.xlsx",
                      "File_Path": "/Portals/0/StaticData/ListedCompanies/BBCA/FinancialStatement-2026-III-BBCA.xlsx",
@@ -103,6 +123,7 @@ def test_checks():
 
 
 def test_cycle():
+    W.B["enabled"] = False                                    # isi mundur diuji terpisah
     st = get_storage()
     wl = {"BBCA": {}, "TLKM": {}}
     run = W.cycle(st, FakeFx(), wl)
@@ -134,6 +155,25 @@ def test_blocked():
     state["blocked_since"] = "2026-01-01T07:00:00+07:00"
     assert any("diblokir Cloudflare" in m for m in W.alerts(state))
     assert W.cycle(st, FakeFx(), {"BBCA": {}})["blocked_streak"] == 0
+
+
+def test_backfill():
+    st = get_storage()
+    W.B.update(enabled=True, calls_per_cycle=500, downloads_per_cycle=500)
+    tasks = W.backfill_tasks({"BBCA": {}}, W.load(st)[0], {})
+    assert tasks[0][0] >= tasks[-1][0]                          # urut dari yang terbaru
+    assert not any("|2026-tw2" in t[2] or "|2026-tw3" in t[2] for t in tasks)   # 2 periode terakhir: jalur biasa
+    run = W.cycle(st, FakeFx(), {"BBCA": {}})
+    assert run["isi_mundur_file"] == 4, run
+    root = TMP / "drive"
+    assert (root / "Emiten/BBCA/Financial Update - 3Q22/FinancialStatement-2022-III-BBCA.xlsx").exists()
+    assert any(p.name.startswith("BBCA Annual Report FY2025") for p in (root / "Inbox/BBCA").iterdir())
+    arsip = sorted(p.name for p in (root / "Emiten/BBCA/Dokumen Pendukung/Arsip").iterdir())
+    assert len(arsip) == 2 and any("2024" in n for n in arsip) and any("Public Expose" in n for n in arsip), arsip
+    state, _ = W.load(st)
+    assert W.backfill_tasks({"BBCA": {}}, state, {}) == []      # semua tugas selesai
+    assert not any("BBCA Annual" in m for m in W.alerts(state))  # dokumen lama tidak memicu peringatan 45 menit
+    assert W.cycle(st, FakeFx(), {"BBCA": {}})["isi_mundur_file"] == 0
 
 
 def test_schedule():

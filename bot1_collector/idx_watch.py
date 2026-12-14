@@ -20,7 +20,7 @@ import re
 import sys
 import time
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode, unquote, urlsplit
 
@@ -29,6 +29,7 @@ from core.periods import Period, all_periods_until
 
 log = logging.getLogger(__name__)
 C = cfg.SETTINGS.get("idx_scraper", {})
+B = C.get("backfill") or {}
 F = cfg.FOLDERS
 WIB = timezone(timedelta(hours=7))
 STATE = "scraper_state.json"
@@ -130,7 +131,8 @@ def load(st):
     return s, h
 
 
-def add_item(state, url, ticker, kind, title, published, name, period=None, new=None) -> bool:
+def add_item(state, url, ticker, kind, title, published, name, period=None, new=None, backfill=False,
+             year=None, sort=None) -> bool:
     from bot1_collector.idx_fetch import safe_url
     try:
         url = safe_url(url)
@@ -143,6 +145,8 @@ def add_item(state, url, ticker, kind, title, published, name, period=None, new=
     state["items"][url] = {"ticker": ticker, "kind": kind, "title": (title or "")[:200], "period": period,
                            "published": published, "first_seen": iso(now_wib()), "status": "antre",
                            "attempts": 0, "ext": ext, "orig": safe_name(name or urlsplit(url).path, ext)}
+    if backfill:
+        state["items"][url].update(backfill=True, year=year, sort=sort or str(published or "")[:10])
     if new is not None:
         new.append(url)
     return True
@@ -155,7 +159,10 @@ def target_name(it: dict) -> str:
         if ext == "xlsx" and re.search(r"FinancialStatement-\d{4}-", orig, re.I):
             return orig                                        # nama asli IDX sudah dikenali
         return safe_name(f"{tk}_{it['period']}_{orig}", ext)  # pola KODE_3Q26_... (USER_RE Bot 1)
-    day = (parse_dt(it.get("published")) or parse_dt(it["first_seen"])).strftime("%Y%m%d")
+    if it["kind"] == "annual_report" and it.get("year"):
+        day = f"FY{it['year']}"                                 # mis. "BBCA Annual Report FY2024 - ..."
+    else:
+        day = (parse_dt(it.get("published")) or parse_dt(it["first_seen"])).strftime("%Y%m%d")
     return safe_name(f"{tk} {LABEL[it['kind']]} {day} - {orig}", ext)
 
 
@@ -163,7 +170,7 @@ def emiten_status(state, days=3) -> dict:
     cut = now_wib() - timedelta(days=days)
     out = {}
     for it in state["items"].values():
-        if it["status"] == "lewati" or (parse_dt(it["first_seen"]) or cut) < cut:
+        if it["status"] == "lewati" or it.get("backfill") or (parse_dt(it["first_seen"]) or cut) < cut:
             continue
         e = out.setdefault(it["ticker"], {"total": 0, "selesai": 0, "gagal": 0})
         e["total"] += 1
@@ -193,14 +200,16 @@ def classify_title(title: str) -> str | None:
     return None
 
 
-def discover_announcements(fx, wl, state, new, priority) -> int:
+def discover_announcements(fx, wl, state, new, priority, ticker="", date_from=None, date_to=None,
+                           backfill=False) -> int:
     today = now_wib()
     size = int(C.get("announcement_page_size", 100))
     seen_ids, n_rows = set(), 0
-    for page in range(5):
-        params = {"kodeEmiten": "", "emitenType": "*", "indexFrom": page * size, "pageSize": size,
-                  "dateFrom": (today - timedelta(days=C.get("announcement_lookback_days", 2))).strftime("%Y%m%d"),
-                  "dateTo": today.strftime("%Y%m%d"), "lang": "id", "keyword": ""}
+    date_from = date_from or (today - timedelta(days=C.get("announcement_lookback_days", 2))).strftime("%Y%m%d")
+    date_to = date_to or today.strftime("%Y%m%d")
+    for page in range(10 if backfill else 5):
+        params = {"kodeEmiten": ticker, "emitenType": "*", "indexFrom": page * size, "pageSize": size,
+                  "dateFrom": date_from, "dateTo": date_to, "lang": "id", "keyword": ""}
         data, _ = fx.get(f"{C['announcement_api']}?{urlencode(params)}")
         replies = g(json.loads(data), "Replies", "Results", default=[]) or []
         fresh = 0
@@ -219,13 +228,15 @@ def discover_announcements(fx, wl, state, new, priority) -> int:
             if not kind:
                 continue
             if kind == "lk":                     # laporan keuangan diambil dari daftar laporan (ada Excel-nya)
-                priority.add(tk)
+                if not backfill:
+                    priority.add(tk)
                 continue
+            pub = g(p, "TglPengumuman", "CreatedDate")
             for a in g(rep, "attachments", "Attachments", default=[]) or []:
                 url = g(a, "FullSavePath", "File_Path", "PDFFilename")
                 name = g(a, "OriginalFilename", "File_Name", "PDFFilename", default="") or (url or "")
                 if url:
-                    add_item(state, url, tk, kind, title, g(p, "TglPengumuman", "CreatedDate"), name, new=new)
+                    add_item(state, url, tk, kind, title, pub, name, new=new, backfill=backfill)
         n_rows += fresh
         if len(replies) < size or not fresh:
             break
@@ -269,23 +280,146 @@ def discover_fs(fx, st, wl, state, new, priority, limit=None) -> int:
     return checked
 
 
+# ------------------------------------------------------------------ isi mundur (dokumen lama)
+def backfill_tasks(wl, state, have) -> list[tuple]:
+    """Tugas isi mundur yang belum selesai, urut dari yang TERBARU ke yang terlama."""
+    if not B.get("enabled"):
+        return []
+    today = now_wib().date()
+    y0 = today.year - int(B.get("years", 5))
+    done = set(state.setdefault("backfill", {}).get("done", []))
+    order = {tk: i for i, tk in enumerate(wl)}
+    out = []
+    for p in all_periods_until(y0, today)[:-2]:                 # 2 periode terakhir sudah diurus jalur biasa
+        for tk in wl:
+            key = f"fs|{tk}|{p.key}"
+            if key in done or have.get(tk, {}).get(p.key) or state["fs_checked"].get(tk, {}).get(p.key) == "ada":
+                continue
+            out.append((p.end_date, order[tk], key))
+    for tk in wl:
+        for y in range(y0, today.year):                          # annual report tahun buku y terbit ~April y+1
+            if f"ar|{tk}|{y}" not in done:
+                out.append((min(date(y + 1, 4, 30), today), order[tk], f"ar|{tk}|{y}"))
+        for y in range(y0, today.year + 1):                      # pubex, presentasi, siaran pers per tahun
+            if f"ann|{tk}|{y}" not in done:
+                out.append((min(date(y, 12, 31), today), order[tk], f"ann|{tk}|{y}"))
+    out.sort(key=lambda t: (-t[0].toordinal(), t[1]))
+    return out
+
+
+def discover_backfill(fx, st, wl, state, new) -> int:
+    from bot1_collector.idx_fetch import Blocked
+    from bot1_collector.idx_scraper import pick_attachments
+    bf = state.setdefault("backfill", {})
+    bf.setdefault("done", [])
+    bf.setdefault("attempts", {})
+    bf.setdefault("started", iso(now_wib()))
+    tasks = backfill_tasks(wl, state, _bot1_have(st))
+    calls = 0
+    for _, _, key in tasks[: int(B.get("calls_per_cycle", 12))]:
+        kind, tk, ref = key.split("|")
+        try:
+            if kind == "fs":
+                p = Period.parse_key(ref)
+                params = {"indexFrom": 1, "pageSize": 12, "year": p.year, "reportType": "rdf", "EmitenType": "s",
+                          "periode": p.code, "kodeEmiten": tk, "SortColumn": "KodeEmiten", "SortOrder": "asc"}
+                data, _ = fx.get(f"{cfg.SCRAPER['api_path']}?{urlencode(params)}")
+                res = [r for r in (g(json.loads(data), "Results", default=[]) or [])
+                       if str(g(r, "KodeEmiten", default="")).strip().upper() == tk]
+                atts = pick_attachments(g(res[0], "Attachments", default=[]) or []) if res else []
+                if atts:
+                    state["fs_checked"].setdefault(tk, {})[p.key] = "ada"
+                for a in atts:
+                    add_item(state, a.get("File_Path") or "", tk, "lk", f"Laporan Keuangan {p.label}",
+                             g(a, "File_Modified", "FileModified"), a.get("File_Name") or "", period=p.label,
+                             new=new, backfill=True, sort=p.end_date.isoformat())
+            elif kind == "ar":
+                y = int(ref)
+                params = {"indexFrom": 1, "pageSize": 12, "year": y, "reportType": C.get("annual_report_type", "rda"),
+                          "EmitenType": "s", "periode": "audit", "kodeEmiten": tk, "SortColumn": "KodeEmiten",
+                          "SortOrder": "asc"}
+                data, _ = fx.get(f"{cfg.SCRAPER['api_path']}?{urlencode(params)}")
+                res = [r for r in (g(json.loads(data), "Results", default=[]) or [])
+                       if str(g(r, "KodeEmiten", default="")).strip().upper() == tk]
+                pdfs = sorted([a for a in (g(res[0], "Attachments", default=[]) or []) if res and
+                               ext_of(a.get("File_Name") or a.get("File_Path") or "") == "pdf"],
+                              key=lambda a: -(a.get("File_Size") or 0))[:5] if res else []
+                for a in pdfs:
+                    add_item(state, a.get("File_Path") or "", tk, "annual_report", f"Annual Report {y}",
+                             g(a, "File_Modified", "FileModified"), a.get("File_Name") or "", new=new,
+                             backfill=True, year=y, sort=f"{y + 1}-04-30")
+            else:
+                y = int(ref)
+                end = min(date(y, 12, 31), now_wib().date())
+                discover_announcements(fx, {tk: {}}, state, new, set(), ticker=tk, date_from=f"{y}0101",
+                                       date_to=end.strftime("%Y%m%d"), backfill=True)
+            bf["done"].append(key)          # tahun berjalan cukup sekali: selanjutnya diurus jalur pengumuman harian
+        except Blocked:
+            raise
+        except Exception as e:
+            n = bf["attempts"][key] = bf["attempts"].get(key, 0) + 1
+            log.warning("Isi mundur %s gagal (%s): %s", key, n, e)
+            if n >= 3:
+                bf["done"].append(key)
+        calls += 1
+    bf["remaining"] = max(0, len(tasks) - calls)
+    return calls
+
+
+def dest_folder(it: dict) -> str:
+    """Dokumen baru -> Inbox (diproses Bot 1). Dokumen lama -> arsip langsung, agar tidak membanjiri Bot 2/Gemini."""
+    tk = it["ticker"]
+    inbox = f"{F['inbox']}/{tk}"
+    if not it.get("backfill"):
+        return inbox
+    if it["kind"] == "lk":
+        p = Period.parse_label(it["period"])
+        return inbox if p.year >= cfg.DATA["start_year"] else f"{F['emiten']}/{tk}/{F['period_format'].format(label=p.label)}"
+    if it["kind"] == "annual_report":
+        recent = it.get("year") == now_wib().year - 1
+    else:
+        pub = parse_dt(it.get("published"))
+        recent = bool(pub) and (now_wib() - pub).days <= int(B.get("archive_after_days", 180))
+    from core.docs import SUPPORT_DIR
+    return inbox if recent else f"{F['emiten']}/{tk}/{SUPPORT_DIR}/Arsip"
+
+
+def backfill_summary(state) -> dict:
+    bf = state.get("backfill") or {}
+    files = [i for i in state["items"].values() if i.get("backfill")]
+    return {"selesai_tugas": len(set(bf.get("done", []))), "sisa_tugas": bf.get("remaining", "?"),
+            "file_masuk": sum(i["status"] == "selesai" for i in files),
+            "file_antre": sum(i["status"] == "antre" for i in files), "mulai": bf.get("started", "")}
+
+
 # ------------------------------------------------------------------ unduh
 def download_pending(fx, st, state, hist, wl, blocked_now: bool) -> dict:
     stats = {"diunduh": 0, "gagal": 0, "tertunda": 0, "tahap": set()}
+    stats["isi_mundur"] = 0
     pend = [(u, it) for u, it in state["items"].items() if it["status"] == "antre"]
+    live = [x for x in pend if not x[1].get("backfill")]
+    old = [x for x in pend if x[1].get("backfill")]
     first = {}
-    for _, it in pend:                                         # per emiten: yang paling lama menunggu didahulukan
+    for _, it in live:                                         # per emiten: yang paling lama menunggu didahulukan
         first[it["ticker"]] = min(first.get(it["ticker"], it["first_seen"]), it["first_seen"])
-    pend.sort(key=lambda x: (first[x[1]["ticker"]], x[1]["ticker"], x[1]["first_seen"]))
+    live.sort(key=lambda x: (first[x[1]["ticker"]], x[1]["ticker"], x[1]["first_seen"]))
+    old.sort(key=lambda x: x[1].get("sort") or "", reverse=True)   # isi mundur: dokumen terbaru dulu
     tmp = cfg.WORK_DIR / "idx_scraper"
     tmp.mkdir(parents=True, exist_ok=True)
     budget = C.get("max_downloads_per_cycle", 40)
-    for url, it in pend:
-        allow_api = age_min(it) >= C.get("tahap3_after_minutes", 20) or it["attempts"] >= 2
-        if budget <= 0 or (blocked_now and not allow_api) or (fx.blocked and not (allow_api and fx.api)):
-            stats["tertunda"] += 1
-            continue
-        budget -= 1
+    budget_old = int(B.get("downloads_per_cycle", 20))
+    for url, it in live + old:                                 # dokumen baru SELALU didahulukan
+        if it.get("backfill"):
+            allow_api = False                                  # kuota Tahap 3 hanya untuk dokumen baru
+            if budget_old <= 0 or fx.blocked or blocked_now:
+                continue
+            budget_old -= 1
+        else:
+            allow_api = age_min(it) >= C.get("tahap3_after_minutes", 20) or it["attempts"] >= 2
+            if budget <= 0 or (blocked_now and not allow_api) or (fx.blocked and not (allow_api and fx.api)):
+                stats["tertunda"] += 1
+                continue
+            budget -= 1
         try:
             data, tier = fx.get(url, binary=True, allow_api=allow_api)
         except Exception as e:
@@ -297,7 +431,7 @@ def download_pending(fx, st, state, hist, wl, blocked_now: bool) -> dict:
         if err:
             it["attempts"] += 1
             it["last_error"] = err
-            if it["attempts"] >= 4:
+            if it["attempts"] >= 4 or err.startswith("terlalu besar"):   # file >35 MB tidak dicoba ulang
                 it["status"] = "gagal"
                 stats["gagal"] += 1
             else:
@@ -306,18 +440,27 @@ def download_pending(fx, st, state, hist, wl, blocked_now: bool) -> dict:
         name = target_name(it)
         local = tmp / name
         local.write_bytes(data)
-        st.upload(local, st.folder(f"{F['inbox']}/{it['ticker']}"), name)
-        local.unlink(missing_ok=True)
+        try:
+            st.upload(local, st.folder(dest_folder(it)), name)
+        except Exception as e:                                  # Drive/jembatan sibuk: coba lagi putaran berikutnya
+            it["attempts"] += 1
+            it["last_error"] = f"simpan ke Drive gagal: {str(e)[:150]}"
+            stats["tertunda"] += 1
+            continue
+        finally:
+            local.unlink(missing_ok=True)
         done = now_wib()
         it.update(status="selesai", tahap=tier, done_at=iso(done), name=name, size=len(data),
                   sha256=hashlib.sha256(data).hexdigest())
         it.pop("last_error", None)
-        stats["diunduh"] += 1
+        stats["isi_mundur" if it.get("backfill") else "diunduh"] += 1
         stats["tahap"].add(tier)
         hist["files"].append({"masuk_inbox": iso(done), "terbit": it.get("published") or "", "kode": it["ticker"],
                               "jenis": LABEL[it["kind"]], "periode": it.get("period") or "", "nama_file": name,
                               "tahap": tier, "ukuran_kb": round(len(data) / 1024),
-                              "menit_sejak_terbit": round(age_min(it)), "sha256": it["sha256"]})
+                              "menit_sejak_terbit": "" if it.get("backfill") else round(age_min(it)),
+                              "isi_mundur": "ya" if it.get("backfill") else "", "tujuan": dest_folder(it),
+                              "sha256": it["sha256"]})
     return stats
 
 
@@ -346,7 +489,7 @@ def alerts(state) -> list[str]:
     lim = C.get("alert_minutes", 45)
     msgs = []
     late = [it for it in state["items"].values() if it["status"] in ("antre", "gagal")
-            and not it.get("alerted") and age_min(it) >= lim
+            and not it.get("alerted") and not it.get("backfill") and age_min(it) >= lim
             and now_wib() - parse_dt(it["first_seen"]) >= timedelta(minutes=9)]   # minimal sudah dicoba ulang sekali
     by_tk = {}
     for it in late:
@@ -390,16 +533,35 @@ def build_sheet(st, state, hist) -> str:
     sheet(ws, ["kode", "status", "selesai", "total", "gagal"],
           [{"kode": k, **v} for k, v in sorted(em.items())])
     sheet(wb.create_sheet("Riwayat Run"),
-          ["waktu", "mode", "tahap", "cloudflare", "ditemukan", "diunduh", "tertunda", "gagal", "durasi_detik",
-           "kuota_tahap3", "catatan"], list(reversed(hist["runs"][-2000:])))
+          ["waktu", "mode", "tahap", "cloudflare", "ditemukan", "diunduh", "tertunda", "gagal", "isi_mundur_file",
+           "isi_mundur_cek", "durasi_detik", "kuota_tahap3", "catatan"], list(reversed(hist["runs"][-2000:])))
     sheet(wb.create_sheet("Riwayat File"),
           ["masuk_inbox", "terbit", "menit_sejak_terbit", "kode", "jenis", "periode", "nama_file", "tahap",
-           "ukuran_kb", "sha256"], list(reversed(hist["files"][-3000:])))
+           "ukuran_kb", "isi_mundur", "tujuan", "sha256"], list(reversed(hist["files"][-3000:])))
     queue = [{"kode": i["ticker"], "jenis": LABEL[i["kind"]], "file": i["orig"], "terbit": i.get("published") or "",
               "menit": round(age_min(i)), "percobaan": i["attempts"], "status": i["status"],
               "galat": i.get("last_error", "")} for i in state["items"].values() if i["status"] in ("antre", "gagal")]
     sheet(wb.create_sheet("Antrean"), ["kode", "jenis", "file", "terbit", "menit", "percobaan", "status", "galat"],
           queue)
+    if B.get("enabled"):
+        b = backfill_summary(state)
+        per = {}
+        for i in state["items"].values():
+            if i.get("backfill"):
+                r = per.setdefault((i["ticker"], LABEL[i["kind"]]), {"kode": i["ticker"], "jenis": LABEL[i["kind"]],
+                                                                      "masuk": 0, "antre": 0, "gagal": 0})
+                r["masuk" if i["status"] == "selesai" else ("gagal" if i["status"] == "gagal" else "antre")] += 1
+        ws2 = wb.create_sheet("Isi Mundur")
+        ws2.append([f"Isi mundur {B.get('years', 5)} tahun · mulai {b['mulai'][:16]} · tugas selesai "
+                    f"{b['selesai_tugas']} · sisa {b['sisa_tugas']} · file masuk {b['file_masuk']} · antre {b['file_antre']}"])
+        ws2.append([])
+        rows = [per[k] for k in sorted(per)]
+        cols = ["kode", "jenis", "masuk", "antre", "gagal"]
+        ws2.append(cols)
+        for c in ws2[3]:
+            c.font, c.fill = head, fill
+        for r in rows:
+            ws2.append([r[k] for k in cols])
     path = cfg.WORK_DIR / "progres_scraper.xlsx"
     wb.save(path)
     return st.publish_sheet(path, st.folder(F["system"]), C.get("sheet_name", "Progres Scraper IDX"), public=False)
@@ -413,6 +575,10 @@ def progress_text(run: dict, state, em: dict) -> str:
              f"Ditemukan baru: {run['ditemukan']} · Diunduh: {run['diunduh']} · Tertunda: {run['tertunda']} · "
              f"Gagal: {run['gagal']}",
              f"Kuota Tahap 3 hari ini: {run['kuota_tahap3']}"]
+    if B.get("enabled"):
+        b = backfill_summary(state)
+        lines.append(f"Isi mundur {B.get('years', 5)} thn: +{run.get('isi_mundur_file', 0)} file putaran ini · "
+                     f"total {b['file_masuk']} file · tugas {b['selesai_tugas']} selesai, {b['sisa_tugas']} sisa")
     if em:
         lines.append("Status emiten (3 hari): " + ", ".join(f"{k} {v['status']} ({v['selesai']}/{v['total']})"
                                                             for k, v in sorted(em.items())[:25]))
@@ -468,6 +634,15 @@ def cycle(st, fx, wl) -> dict:
         except Exception as e:
             notes.append(f"Tahap 3 (pencarian): {str(e)[:150]}")
 
+    bf_calls = 0
+    if discovery_ok and not fx.blocked and B.get("enabled"):
+        try:
+            bf_calls = discover_backfill(fx, st, wl, state, [])
+        except Blocked:
+            notes.append("isi mundur ditunda (diblokir)")
+        except Exception as e:
+            notes.append(f"isi mundur: {str(e)[:150]}")
+
     if discovery_ok:
         state["blocked_streak"] = 0
         state["blocked_since"] = None
@@ -485,6 +660,7 @@ def cycle(st, fx, wl) -> dict:
            "ditemukan": len(new), "diunduh": stats["diunduh"], "tertunda": stats["tertunda"],
            "gagal": stats["gagal"], "durasi_detik": round(time.monotonic() - t0),
            "kuota_tahap3": f"{state['api_used']['n']}/{C.get('tahap3_daily_limit', 40)}",
+           "isi_mundur_file": stats["isi_mundur"], "isi_mundur_cek": bf_calls,
            "catatan": "; ".join(notes + fx.notes)}
     hist["runs"] = (hist["runs"] + [run])[-3000:]
     hist["files"] = hist["files"][-5000:]
@@ -506,7 +682,7 @@ def cycle(st, fx, wl) -> dict:
     elif stats["diunduh"]:
         got = {}
         for it in state["items"].values():
-            if it.get("done_at") and parse_dt(it["done_at"]) >= now_wib() - timedelta(seconds=run["durasi_detik"] + 60):
+            if it.get("done_at") and not it.get("backfill") and parse_dt(it["done_at"]) >= now_wib() - timedelta(seconds=run["durasi_detik"] + 60):
                 got.setdefault(it["ticker"], []).append(LABEL[it["kind"]])
         post("📥 Dokumen baru dari IDX masuk Inbox: " + "; ".join(
             f"**{k}** ({', '.join(sorted(set(v)))}) – {em.get(k, {}).get('status', '')}" for k, v in sorted(got.items())),

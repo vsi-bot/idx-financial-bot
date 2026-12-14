@@ -67,6 +67,13 @@ idx_scraper:
     siaran_pers: "siaran pers|press release"
     lk: "laporan keuangan|financial statement"
   skip_titles: "rencana|pemberitahuan rencana|jadwal|undangan|ralat jadwal"
+  backfill:                     # isi mundur otomatis: dokumen lama emiten watchlist, dari yang terbaru ke yang terlama
+    enabled: true
+    years: 5                    # 5 tahun ke belakang (mulai 1 Januari tahun ini dikurangi 5)
+    calls_per_cycle: 12         # maks. request daftar per putaran (sisa kapasitas setelah dokumen baru)
+    downloads_per_cycle: 20     # maks. file lama per putaran; Tahap 3 tidak pernah dipakai untuk isi mundur
+    archive_after_days: 180     # dokumen pendukung > 180 hari (selain annual report terakhir) langsung ke
+                                # Emiten/KODE/Dokumen Pendukung/Arsip (tidak masuk antrean Gemini)
 
 discord:
   attach_excel: false       # true = lampirkan file Excel di pesan Discord

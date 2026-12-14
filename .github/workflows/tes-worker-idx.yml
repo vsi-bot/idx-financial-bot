@@ -1,0 +1,69 @@
+name: Tes IDX dari Cloudflare Worker (sementara)
+
+# Sekali jalan: membuat Worker sementara "tes-idx", memanggil API IDX dari dalam Worker, mencetak hasil, lalu
+# menghapus Worker itu. Tidak menyentuh vsi-discord-bot. Hanya ada di branch tes-worker-idx.
+on:
+  push:
+    branches: [tes-worker-idx]
+
+permissions:
+  contents: read
+
+jobs:
+  tes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Buat Worker sementara
+        run: |
+          cat > worker.js <<'JS'
+          export default {
+            async fetch() {
+              const H = {
+                'Accept': 'application/json, text/plain, */*',
+                'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+                'Referer': 'https://www.idx.co.id/id/perusahaan-tercatat/keterbukaan-informasi/',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+              };
+              const urls = {
+                pengumuman: 'https://www.idx.co.id/primary/ListedCompany/GetAnnouncement?kodeEmiten=BBCA&emitenType=*&indexFrom=0&pageSize=5&dateFrom=20261201&dateTo=20261214&lang=id&keyword=',
+                laporan: 'https://www.idx.co.id/primary/ListedCompany/GetFinancialReport?indexFrom=1&pageSize=12&year=2026&reportType=rdf&EmitenType=s&periode=tw3&kodeEmiten=BBCA&SortColumn=KodeEmiten&SortOrder=asc',
+                halaman: 'https://www.idx.co.id/id/perusahaan-tercatat/laporan-keuangan-dan-tahunan/'
+              };
+              const out = {};
+              for (const [k, u] of Object.entries(urls)) {
+                try {
+                  const r = await fetch(u, { headers: H });
+                  const t = await r.text();
+                  out[k] = { kode: r.status, cf_mitigated: r.headers.get('cf-mitigated'), awal: t.slice(0, 160) };
+                } catch (e) { out[k] = { galat: String(e) }; }
+              }
+              return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json' } });
+            }
+          };
+          JS
+          echo '{"main_module":"worker.js","compatibility_date":"2026-12-01"}' > meta.json
+          api="https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/scripts/tes-idx"
+          curl -s -X PUT "$api" -H "Authorization: Bearer $CF_TOKEN" \
+            -F "metadata=@meta.json;type=application/json" \
+            -F "worker.js=@worker.js;type=application/javascript+module" | jq '{success, errors}'
+          curl -s -X POST "$api/subdomain" -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            --data '{"enabled":true}' | jq '{success, errors}'
+      - name: Panggil Worker (hasil tes)
+        run: |
+          sub=$(curl -s -H "Authorization: Bearer $CF_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/subdomain" | jq -r '.result.subdomain')
+          sleep 20
+          for i in 1 2 3; do
+            echo "=== percobaan $i ==="
+            curl -s --max-time 60 "https://tes-idx.$sub.workers.dev/" && break
+            sleep 15
+          done
+      - name: Hapus Worker sementara
+        if: always()
+        run: |
+          curl -s -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/scripts/tes-idx?force=true" \
+            -H "Authorization: Bearer $CF_TOKEN" | jq '{success, errors}'

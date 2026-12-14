@@ -92,11 +92,16 @@ class Direct:
         self.warm = False
 
     def _warmup(self):
-        r = self.s.get(BASE + WARMUP)
-        if is_challenge(r.status_code, r.headers.get("content-type", ""), r.content[:4000],
-                        r.headers.get("cf-mitigated", ""), expect_html=True):
-            raise Blocked(f"halaman IDX meminta verifikasi (HTTP {r.status_code})")
+        """Buka halaman IDX dulu (seperti pengunjung). Bila halaman ini diblokir, API tetap dicoba langsung:
+        Cloudflare kadang hanya menantang halaman HTML, bukan endpoint data."""
         self.warm = True
+        try:
+            r = self.s.get(BASE + WARMUP)
+            if is_challenge(r.status_code, r.headers.get("content-type", ""), r.content[:4000],
+                            r.headers.get("cf-mitigated", ""), expect_html=True):
+                log.info("Halaman IDX meminta verifikasi (HTTP %s); API dicoba langsung.", r.status_code)
+        except Exception as e:
+            log.info("Halaman IDX tidak terbuka (%s); API dicoba langsung.", type(e).__name__)
         pause()
 
     def get(self, url: str, binary: bool) -> tuple[bytes, str]:
@@ -126,9 +131,19 @@ class Browser:
     def __init__(self):
         from camoufox.sync_api import Camoufox
         mode = C.get("browser_headless", "virtual")
-        self._cm = Camoufox(headless=("virtual" if mode == "virtual" else True), humanize=True,
-                            locale="id-ID", os=["windows", "macos"], block_webrtc=True)
-        self.browser = self._cm.__enter__()
+        base = dict(headless=("virtual" if mode == "virtual" else True), humanize=True, block_webrtc=True)
+        last = None
+        # os harus SATU nilai: daftar (["windows","macos"]) membuat generator sidik jari gagal ("yielded no possible values")
+        for extra in (dict(os="windows", locale="id-ID"), dict(locale="id-ID"), {}):
+            try:
+                self._cm = Camoufox(**base, **extra)
+                self.browser = self._cm.__enter__()
+                break
+            except Exception as e:
+                last = e
+                log.warning("Camoufox gagal dibuka dengan %s: %s", extra, str(e)[:150])
+        else:
+            raise RuntimeError(f"Camoufox tidak bisa dibuka: {str(last)[:150]}")
         self.page = self.browser.new_page()
         self.page.goto(BASE + WARMUP, wait_until="domcontentloaded", timeout=90_000)
         for _ in range(45):                       # tantangan JS non-interaktif biasanya selesai sendiri

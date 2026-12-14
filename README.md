@@ -187,7 +187,8 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
 
 - Discord hanya menerima foto tabel + narasi (tanpa lampiran Excel, tanpa pesan status).
 - Pesan status kini dicatat di Drive: `_Sistem/log/TANGGAL/`.
-- Jadwal: setiap 15 menit pukul 07.00–17.30 WIB. Inbox adalah jalur utama; scraper IDX nonaktif (aktifkan di `config/settings.yaml`).
+- Jadwal: setiap 15 menit pukul 07.00–17.30 WIB. Inbox adalah jalur utama.
+- **Scraper IDX v9** (workflow `scraper.yml`, tiap 10 menit di server GitHub) mengisi `Inbox/KODE/` otomatis: laporan keuangan, annual report, pubex, presentasi, siaran pers. Panduan & langkah manual: `docs/panduan_scraper_idx.md`. Scraper lama di dalam pipeline tetap nonaktif (`scraper.enabled: false`).
 - Pembanding tahun lalu selalu basis restated; laba inti (continuing) dipisah dari operasi yang dihentikan.
 - Validasi otomatis PASS/WARN/FAIL (toleransi 3%); tabel FAIL tidak dikirim. Riwayat ada di sheet **Validasi** pada Excel emiten.
 - Banyak emiten dihitung paralel, lalu dikirim berurutan per emiten.

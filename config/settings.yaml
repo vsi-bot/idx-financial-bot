@@ -33,6 +33,48 @@ scraper:
     - ["07-10", "09-05"]        # 2Q
     - ["10-10", "11-15"]        # 3Q
 
+idx_scraper:
+  # Scraper IDX baru (workflow .github/workflows/scraper.yml). Jalan di server GitHub, bukan di laptop.
+  # Tahap 1 curl_cffi -> Tahap 2 Camoufox (browser stealth) -> Tahap 3 layanan scraping (cadangan, opsional).
+  enabled: true
+  mode: "tes"                   # "tes" = kirim progres ke Discord tiap putaran (10 menit); "produksi" = hanya file baru + peringatan
+  window_start: "07:00"         # jam kerja scraper (WIB)
+  window_end: "17:30"
+  interval_minutes: 10
+  minute_offset: 3              # putaran di menit ganjil :03, :13, :23, ... (jadwal GitHub sering telat di menit :00)
+  delay_min: 2                  # jeda sopan antar-request (detik)
+  delay_max: 4
+  announcement_lookback_days: 2 # pengumuman IDX yang dicek: 2 hari terakhir
+  announcement_page_size: 100
+  fs_checks_per_cycle: 25       # maks. cek laporan keuangan per emiten per putaran
+  fs_fast_days: 120             # sampai 120 hari setelah akhir periode: emiten yang belum lapor dicek tiap 20 menit
+  fs_fast_minutes: 20
+  fs_slow_hours: 12             # sesudahnya cukup tiap 12 jam
+  max_downloads_per_cycle: 40
+  tahap3_after_minutes: 20      # file yang belum terunduh 20 menit (2 putaran) boleh lewat layanan scraping
+  tahap3_daily_limit: 40        # batas request layanan scraping per hari (hemat kuota gratis)
+  tahap3_provider: "scraperapi" # scraperapi | scrapingbee | zenrows (API key di GitHub Secret SCRAPER_API_KEY)
+  alert_minutes: 45             # peringatan Discord bila file belum masuk 45 menit setelah terbit
+  restart_after_blocked: 3      # diblokir 3 putaran berturut-turut -> mulai ulang di server GitHub baru (IP baru)
+  browser_headless: "virtual"   # Camoufox di layar virtual (lebih sulit dideteksi daripada headless biasa)
+  announcement_api: "/primary/ListedCompany/GetAnnouncement"
+  annual_report_type: "rda"
+  sheet_name: "Progres Scraper IDX"
+  kinds:                        # judul pengumuman -> jenis dokumen (nama jenis dipakai Bot 1 untuk Dokumen Pendukung)
+    annual_report: "laporan tahunan|annual report"
+    pubex: "public expose|paparan publik|pubex"
+    presentasi: "presentasi|presentation|investor (update|day|meeting|summit)|analyst (meeting|briefing)|earnings call|company update"
+    siaran_pers: "siaran pers|press release"
+    lk: "laporan keuangan|financial statement"
+  skip_titles: "rencana|pemberitahuan rencana|jadwal|undangan|ralat jadwal"
+  backfill:                     # isi mundur otomatis: dokumen lama emiten watchlist, dari yang terbaru ke yang terlama
+    enabled: true
+    years: 5                    # 5 tahun ke belakang (mulai 1 Januari tahun ini dikurangi 5)
+    calls_per_cycle: 12         # maks. request daftar per putaran (sisa kapasitas setelah dokumen baru)
+    downloads_per_cycle: 20     # maks. file lama per putaran; Tahap 3 tidak pernah dipakai untuk isi mundur
+    archive_after_days: 180     # dokumen pendukung > 180 hari (selain annual report terakhir) langsung ke
+                                # Emiten/KODE/Dokumen Pendukung/Arsip (tidak masuk antrean Gemini)
+
 discord:
   attach_excel: false       # true = lampirkan file Excel di pesan Discord
   status_messages: false      # pesan status tidak dikirim ke Discord, hanya dicatat di _Sistem/log

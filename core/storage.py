@@ -50,10 +50,12 @@ class LocalStorage(Storage):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def folder(self, path: str, create: bool = True) -> str:
+    def folder(self, path: str, create: bool = True) -> str | None:
         p = self.root / path if path else self.root
         if create:
             p.mkdir(parents=True, exist_ok=True)
+        elif not p.is_dir():
+            return None                          # sama seperti Drive: create=False dan belum ada -> None
         return str(p)
 
     def _info(self, p: Path) -> dict:
@@ -295,7 +297,12 @@ class BridgeStorage(Storage):
         return self._cache[path]
 
     def list(self, folder_id: str) -> list[dict]:
-        return sorted(self._call("list", folder_id=folder_id), key=lambda x: x["name"])
+        for i in range(3):                       # jawaban ganjil sesaat dari Apps Script: coba lagi
+            res = self._call("list", folder_id=folder_id)
+            if isinstance(res, list) and all(isinstance(x, dict) for x in res):
+                return sorted(res, key=lambda x: x["name"])
+            time.sleep(2 ** (i + 1))
+        raise RuntimeError(f"Jembatan Drive: isi folder {folder_id} tidak terbaca (jawaban tidak berbentuk daftar)")
 
     def find(self, folder_id: str, name: str, folders_only: bool = False) -> dict | None:
         return self._call("find", folder_id=folder_id, name=name, folders_only=folders_only)

@@ -103,56 +103,85 @@ def route_support(st, wl: dict) -> list[str]:
             items.append((f, inbox, None))
     q = None
     checked = None
+    ready = []                                          # (f, parent, tk, kind) setelah dikenali
     for f, parent, hint in items:
         if not f["name"].lower().endswith(".pdf"):
             continue
-        kind, text, local = classify(f["name"]), "", None
-        if not kind and parent != unknown:
-            continue                                    # laporan keuangan biasa: urusan collector
-        if not kind:                                    # file tak dikenal: isi dicek sekali saja
-            q = q or load_queue(st)
-            checked = q.setdefault("checked", [])
-            if f["id"] in checked:
+        try:
+            kind, text, local = classify(f["name"]), "", None
+            if not kind and parent != unknown:
+                continue                                # laporan keuangan biasa: urusan collector
+            if not kind:                                # file tak dikenal: isi dicek sekali saja
+                q = q or load_queue(st)
+                checked = q.setdefault("checked", [])
+                if f["id"] in checked:
+                    continue
+                checked.append(f["id"])
+            if not kind or not _ticker(f["name"], "", wl, hint):
+                local = cfg.WORK_DIR / f"sup_{re.sub(r'[^A-Za-z0-9._-]', '_', f['name'])}"
+                st.download(f["id"], local)
+                text = _first_text(local)
+                kind = kind or classify(f["name"], text)
+            if not kind:
                 continue
-            checked.append(f["id"])
-        if not kind or not _ticker(f["name"], "", wl, hint):
-            local = cfg.WORK_DIR / f"sup_{re.sub(r'[^A-Za-z0-9._-]', '_', f['name'])}"
-            st.download(f["id"], local)
-            text = _first_text(local)
-            kind = kind or classify(f["name"], text)
-        if not kind:
+            tk = _ticker(f["name"], text, wl, hint)
+            if not tk:
+                if parent != unknown:
+                    st.move(f["id"], unknown, parent)
+                    discord.status(f"Dokumen pendukung **{f['name']}** tidak dikenali emitennya; dipindah ke "
+                                   f"`{F['inbox']}/{F['unknown']}`. Tambahkan kode saham di nama file "
+                                   f"(mis. `AADI {f['name']}`).", "warn")
+                continue
+            ready.append((f, parent, tk, kind))
+        except Exception as e:                          # satu file bermasalah tidak menghentikan putaran
+            log.warning("Dokumen %s dilewati putaran ini: %s", f["name"], e)
+
+    # per emiten: isi folder Dokumen Pendukung (+ Arsip) dibaca SEKALI, lalu semua file emiten itu dipindah
+    by_tk: dict[str, list] = {}
+    for it in ready:
+        by_tk.setdefault(it[2], []).append(it)
+    dup_dir = None
+    for tk, group in by_tk.items():
+        try:
+            base = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}")
+            arch = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}/Arsip", create=False)   # tidak dibuat bila belum perlu
+            known = [c for c in st.list(base) + (st.list(arch) if arch else []) if not c["is_folder"]]
+        except Exception as e:
+            log.warning("Folder dokumen %s tidak terbaca, dicoba putaran berikutnya: %s", tk, e)
             continue
-        tk = _ticker(f["name"], text, wl, hint)
-        if not tk:
-            if parent != unknown:
-                st.move(f["id"], unknown, parent)
-                discord.status(f"Dokumen pendukung **{f['name']}** tidak dikenali emitennya; dipindah ke "
-                               f"`{F['inbox']}/{F['unknown']}`. Tambahkan kode saham di nama file (mis. `AADI {f['name']}`).",
-                               "warn")
-            continue
-        archive = f["name"].upper().startswith("ARSIP ")     # dokumen lama dari bookmarklet/isi mundur
-        dest = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}" + ("/Arsip" if archive else ""))
-        others = [c for c in st.list(dest) if not c["is_folder"]]
-        other_dir = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}" + ("" if archive else "/Arsip"), create=False)
-        if other_dir:
-            others += [c for c in st.list(other_dir) if not c["is_folder"]]
-        if any(c["name"] == f["name"] or (f.get("md5") and c.get("md5") == f.get("md5")) for c in others):
-            # sudah ada (nama sama, atau isi sama walau nama beda): jangan dobel
-            st.move(f["id"], st.folder(f"{F['inbox']}/_Duplikat"), parent)
-            continue
-        mv = st.move(f["id"], dest, parent) or {}
-        if archive:                                         # arsip: disimpan saja, tidak diekstrak Gemini
-            moved.append(f"{tk}: {f['name']} (arsip)")
-            continue
-        q = q or load_queue(st)
-        q["docs"][mv.get("id") or f["id"]] = {"ticker": tk, "name": f["name"], "kind": kind, "folder": dest, "status": "antre",
-                              "added": datetime.now(timezone.utc).isoformat(), "attempts": 0}
-        moved.append(f"{tk}: {f['name']}")
+        names = {c["name"] for c in known}
+        md5s = {c.get("md5") for c in known if c.get("md5")}
+        for f, parent, _, kind in group:
+            try:
+                if f["name"] in names or (f.get("md5") and f["md5"] in md5s):
+                    # sudah ada (nama sama, atau isi sama walau nama beda): jangan dobel
+                    dup_dir = dup_dir or st.folder(f"{F['inbox']}/_Duplikat")
+                    st.move(f["id"], dup_dir, parent)
+                    continue
+                archive = f["name"].upper().startswith("ARSIP ")     # dokumen lama dari bookmarklet/isi mundur
+                if archive and not arch:
+                    arch = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}/Arsip")
+                dest = arch if archive else base
+                mv = st.move(f["id"], dest, parent) or {}
+                names.add(f["name"])
+                if f.get("md5"):
+                    md5s.add(f["md5"])
+                if archive:                                 # arsip: disimpan saja, tidak diekstrak Gemini
+                    moved.append(f"{tk}: {f['name']} (arsip)")
+                    continue
+                q = q or load_queue(st)
+                q["docs"][mv.get("id") or f["id"]] = {"ticker": tk, "name": f["name"], "kind": kind, "folder": dest,
+                                                      "status": "antre", "attempts": 0,
+                                                      "added": datetime.now(timezone.utc).isoformat()}
+                moved.append(f"{tk}: {f['name']}")
+            except Exception as e:
+                log.warning("Dokumen %s dilewati putaran ini: %s", f["name"], e)
     if q:
         q["checked"] = (q.get("checked") or [])[-500:]
         save_queue(st, q)
     if moved:
-        discord.status("Dokumen pendukung masuk antrean ekstraksi: " + "; ".join(moved), "info")
+        shown = moved if len(moved) <= 20 else moved[:20] + [f"... dan {len(moved) - 20} dokumen lain"]
+        discord.status(f"Dokumen pendukung masuk antrean ekstraksi ({len(moved)}): " + "; ".join(shown), "info")
     return moved
 
 
@@ -350,9 +379,103 @@ def _source(tk: str, kind: str, meta: dict, page: int) -> str:
 
 
 # ------------------------------------------------------------------ proses antrean
-def extract_pending(st, max_docs: int = 10) -> dict:
+# ------------------------------------------------------------------ antrean: prioritas, saringan, paralel
+CONC_MAX = int(os.getenv("GEMINI_PARALEL", "3"))      # kuota gratis: 3 dokumen bersamaan, turun otomatis bila 429
+AR_YEARS = 2                                           # annual report yang diekstrak: 2 tahun buku terakhir
+BUDGET_S = 95 * 60                                     # batas waktu satu putaran (job GitHub 120 menit)
+COVER_MAX_PAGES = 2
+
+
+def _doc_date(d: dict) -> str:
+    """Tanggal dokumen dari nama file (YYYYMMDD) atau tahun annual report; cadangan: waktu masuk antrean."""
+    m = re.search(r"(20\d\d)(\d\d)(\d\d)", d["name"])
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    y = _ar_year(d)
+    if y:
+        return f"{y + 1}-04-30"                         # annual report FY terbit sekitar April tahun berikutnya
+    return (d.get("added") or "")[:10]
+
+
+def _ar_year(d: dict) -> int | None:
+    if d.get("kind") != "annual_report":
+        return None
+    ys = [int(y) for y in re.findall(r"(?<!\d)(20\d\d)(?!\d)", d["name"])]
+    return max(ys) if ys else None
+
+
+def _report_due(P) -> date:
+    """Batas terbit laporan IDX: Q1 30/4, H1 31/7, 9M 31/10, FY 31/3 tahun berikutnya."""
+    if P.quarters == 4:
+        return date(P.year + 1, 3, 31)
+    return {1: date(P.year, 4, 30), 2: date(P.year, 7, 31), 3: date(P.year, 10, 31)}[P.quarters]
+
+
+def _ticker_tiers(st, tickers) -> dict[str, int]:
+    """0 = laporan keuangan sudah masuk tetapi narasinya belum terkirim (termasuk antrean Claude);
+    1 = laporan berikutnya jatuh tempo <= 45 hari lagi; 2 = lainnya."""
+    from bot2_extractor import store
+    from core.periods import Period
+    start = Period.parse_label(cfg.DATA["narrate_from"])
+    today = datetime.now(timezone.utc).date()
+    out = {}
+    for tk in tickers:
+        tier = 2
+        try:
+            data = store.load(tk) or {}
+            keys = sorted(data.get("periods", {}))
+            if any(Period.parse_key(k) >= start and k not in data.get("narrated", []) for k in keys):
+                tier = 0
+            elif keys:
+                nxt = Period.parse_key(keys[-1]).next()
+                if (_report_due(nxt) - today).days <= 45:
+                    tier = 1
+        except Exception as e:  # pragma: no cover
+            log.info("prioritas %s tidak terbaca: %s", tk, e)
+        out[tk] = tier
+    return out
+
+
+def _filter_old_ar(q: dict) -> int:
+    """Annual report di luar 2 tahun buku terakhir: disimpan saja (status 'dilewati'), tidak dikirim ke Gemini."""
+    newest = datetime.now(timezone.utc).year - 1            # FY terbaru yang mungkin sudah terbit
+    n = 0
+    for d in q["docs"].values():
+        y = _ar_year(d)
+        if d.get("status") in ("antre", "coba_lagi") and y and y <= newest - AR_YEARS and not d.get("paksa"):
+            d.update(status="dilewati", alasan=f"annual report lama (FY{y}); disimpan tanpa ekstraksi")
+            n += 1
+    return n
+
+
+def _cover_letter(d: dict, q: dict, n_pages: int) -> bool:
+    """Surat pengantar IDX: PDF <= 2 halaman yang punya lampiran `<nama>_lampN.pdf` di antrean."""
+    if n_pages > COVER_MAX_PAGES or re.search(r"_lamp\d*\.pdf$", d["name"], re.I):
+        return False
+    stem = re.sub(r"\.pdf$", "", d["name"], flags=re.I)
+    return any(o is not d and o["ticker"] == d["ticker"] and o["name"].lower().startswith(stem.lower() + "_lamp")
+               for o in q["docs"].values())
+
+
+def requeue(st, tickers: list[str]) -> int:
+    """Masukkan lagi dokumen yang 'dilewati' (mis. annual report lama) untuk emiten tertentu, atas permintaan."""
+    q = load_queue(st)
+    tks = {t.strip().upper() for t in tickers if t.strip()}
+    n = 0
+    for d in q["docs"].values():
+        if d["ticker"] in tks and d.get("status") == "dilewati":
+            d.update(status="antre", paksa=True)
+            d.pop("alasan", None)
+            n += 1
+    save_queue(st, q)
+    return n
+
+
+def extract_pending(st, max_docs: int = 30) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
     q = load_queue(st)
     now = datetime.now(timezone.utc)
+    t0 = time.monotonic()
     if q.get("retry_after") and datetime.fromisoformat(q["retry_after"]) > now:
         log.info("Kuota Gemini masih menunggu sampai %s.", q["retry_after"])
         return q
@@ -365,70 +488,141 @@ def extract_pending(st, max_docs: int = 10) -> dict:
                 re.search(r"\b(404|50[0-4])\b|timed out", d.get("error") or "", re.I):
             d.update(status="coba_lagi", attempts=0, revived=True)
     reverify(st, q)
-    todo = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")][:max_docs]
+    skipped_ar = _filter_old_ar(q)
+    if skipped_ar:
+        log.info("%d annual report lama disimpan tanpa ekstraksi.", skipped_ar)
+
+    waiting = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")]
+    tiers = _ticker_tiers(st, {d["ticker"] for _, d in waiting})
+    # urutan: emiten yang laporannya ditunggu -> jatuh tempo dekat -> dokumen terbaru dulu (annual report lama paling akhir)
+    waiting.sort(key=lambda x: (tiers.get(x[1]["ticker"], 2), _ar_year(x[1]) is not None and x[1].get("paksa", False),
+                                _neg(_doc_date(x[1]))))
+    todo = waiting[:max_docs]
+    hdr = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
+    pick_model(hdr)                               # sekali di utas utama
+    conc = max(1, min(CONC_MAX, int(q.get("conc") or CONC_MAX)))
+    good_waves = int(q.get("good_waves") or 0)
     touched = set()
-    for fid, d in todo:
-        fname = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
-        try:                                      # sudah pernah diekstrak (antrean sempat tidak tersimpan)? lewati
-            if st.find(d["folder"], fname):
-                d.update(status="selesai", vver=d.get("vver", VVER))
-                save_queue(st, q)
-                continue
-        except Exception:
-            pass
-        local = cfg.WORK_DIR / f"doc_{re.sub(r'[^A-Za-z0-9_-]', '_', fid)[-60:]}.pdf"
-        try:
-            st.download(fid, local)
-            pages = page_texts(local)
-            sub = (store.load(d["ticker"]) or {}).get("subsector")
-            res = _gemini(local, _prompt(d["ticker"], d["kind"], cfg.sector_questions(sub)))
-        except QuotaError as e:
-            q["retry_after"] = (now + timedelta(seconds=e.wait_s)).isoformat()
-            log.warning("%s: %s", d["name"], e)
+    subs = {}
+    i = 0
+    stop = False
+    while i < len(todo) and not stop:
+        if time.monotonic() - t0 > BUDGET_S:
+            log.info("Batas waktu putaran tercapai; sisa antrean dilanjutkan putaran berikutnya.")
             break
-        except Exception as e:
-            code = getattr(getattr(e, "response", None), "status_code", None)
-            if code in (404, 500, 502, 503, 504) or "timed out" in str(e).lower():
-                d["status"] = "coba_lagi"           # gangguan sementara di layanan: tidak dihitung sebagai gagal
-                q["retry_after"] = (now + timedelta(minutes=5)).isoformat()
-                d["error"] = str(e)[:300]
-                log.warning("Ekstraksi %s tertunda (layanan sibuk): %s", d["name"], e)
-                break
-            d["attempts"] = d.get("attempts", 0) + 1
-            d["status"] = "gagal" if d["attempts"] >= 3 else "coba_lagi"
-            d["error"] = str(e)[:300]
-            log.warning("Ekstraksi %s gagal: %s", d["name"], e)
+        wave = []
+        while i < len(todo) and len(wave) < conc:
+            fid, d = todo[i]
+            i += 1
+            fname = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
+            try:                                  # sudah pernah diekstrak (antrean sempat tidak tersimpan)? lewati
+                if st.find(d["folder"], fname):
+                    d.update(status="selesai", vver=d.get("vver", VVER))
+                    continue
+            except Exception:
+                pass
+            local = cfg.WORK_DIR / f"doc_{re.sub(r'[^A-Za-z0-9_-]', '_', fid)[-60:]}.pdf"
+            try:
+                st.download(fid, local)
+                pages = page_texts(local)
+            except Exception as e:
+                d["attempts"] = d.get("attempts", 0) + 1
+                d["status"] = "gagal" if d["attempts"] >= 3 else "coba_lagi"
+                d["error"] = f"unduh/baca PDF: {e}"[:300]
+                log.warning("Dokumen %s tidak bisa dibaca: %s", d["name"], e)
+                continue
+            if _cover_letter(d, q, len(pages)):
+                d.update(status="dilewati", alasan="surat pengantar (isi ada di lampiran)")
+                log.info("%s: surat pengantar, dilewati.", d["name"])
+                continue
+            if d["ticker"] not in subs:
+                subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
+            prompt = _prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
+            wave.append((fid, d, local, pages, prompt))
+        if not wave:
+            save_queue(st, q)
             continue
-        kind = res.get("jenis") if res.get("jenis") in [k for k, _, _ in KINDS] else d["kind"]
-        facts, ok = [], 0
-        for f in res.get("fakta", []):
-            good, why = verify(f, pages)
-            f["terverifikasi"], f["cek"] = good, why
-            f["sumber"] = _source(d["ticker"], kind, res, int(f.get("halaman") or 0))
-            facts.append(f)
-            ok += good
-        out = {"file": d["name"], "file_id": fid, "ticker": d["ticker"], "jenis": kind, "judul": res.get("judul"),
-               "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": _MODEL_CACHE.get("m", MODEL),
-               "diekstrak": now.isoformat(), "halaman_tanpa_teks": sum(1 for p in pages if not p.strip()),
-               "fakta": facts}
-        path = cfg.WORK_DIR / (re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")
-        path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-        st.upload(path, d["folder"], path.name, "application/json")
-        d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=now.isoformat(), vver=VVER)
-        d.pop("error", None)
-        touched.add(d["ticker"])
-        save_queue(st, q)                         # simpan progres per dokumen
-        log.info("%s: %d fakta, %d terverifikasi.", d["name"], len(facts), ok)
-        try:
-            local.unlink()
-        except OSError:
-            pass
-    else:
+        with ThreadPoolExecutor(max_workers=len(wave)) as ex:          # hanya panggilan Gemini yang paralel
+            futs = [(w, ex.submit(_gemini, w[2], w[4])) for w in wave]
+            results = []
+            for w, fu in futs:
+                try:
+                    results.append((w, fu.result(), None))
+                except Exception as e:
+                    results.append((w, None, e))
+        quota = None
+        for (fid, d, local, pages, _), res, err in results:
+            if isinstance(err, QuotaError):
+                quota = err if quota is None or err.wait_s > quota.wait_s else quota
+                continue                          # dokumen tetap di antrean
+            if err is not None:
+                code = getattr(getattr(err, "response", None), "status_code", None)
+                if code in (404, 500, 502, 503, 504) or "timed out" in str(err).lower():
+                    d["status"] = "coba_lagi"     # gangguan sementara di layanan: tidak dihitung sebagai gagal
+                    d["error"] = str(err)[:300]
+                    log.warning("Ekstraksi %s tertunda (layanan sibuk): %s", d["name"], err)
+                    continue
+                d["attempts"] = d.get("attempts", 0) + 1
+                d["status"] = "gagal" if d["attempts"] >= 3 else "coba_lagi"
+                d["error"] = str(err)[:300]
+                log.warning("Ekstraksi %s gagal: %s", d["name"], err)
+                continue
+            _save_result(st, q, fid, d, local, pages, res, now)
+            touched.add(d["ticker"])
+        save_queue(st, q)                         # simpan progres per gelombang
+        if quota:
+            if conc > 1:                          # kuota per menit: turun jadi 1 dokumen, lanjut setelah jeda singkat
+                log.warning("Kuota Gemini (429): paralel diturunkan %d -> 1.", conc)
+                conc, good_waves = 1, 0
+                todo[i:i] = [(w[0], w[1]) for (w, r, e) in results if isinstance(e, QuotaError)]
+                if quota.wait_s <= 120 and time.monotonic() - t0 + quota.wait_s < BUDGET_S:
+                    time.sleep(quota.wait_s)
+                    continue
+            q["retry_after"] = (now + timedelta(seconds=quota.wait_s)).isoformat()
+            log.warning("Kuota Gemini habis; lanjut setelah %s.", q["retry_after"])
+            stop = True
+        else:
+            good_waves += 1
+            if conc < CONC_MAX and good_waves >= 3:      # naik lagi pelan-pelan
+                conc, good_waves = conc + 1, 0
+    if not stop:
         q["retry_after"] = None
+    q["conc"], q["good_waves"] = conc, good_waves
     for tk in touched:
         rebuild_index(st, tk)
     save_queue(st, q)
     return q
+
+
+def _neg(datestr: str) -> str:
+    """Kunci urut menurun untuk tanggal 'YYYY-MM-DD' (dokumen terbaru dulu)."""
+    return "".join(chr(ord("9") - ord(c) + ord("0")) if c.isdigit() else c for c in datestr) or "~"
+
+
+def _save_result(st, q, fid, d, local, pages, res, now):
+    kind = res.get("jenis") if res.get("jenis") in [k for k, _, _ in KINDS] else d["kind"]
+    facts, ok = [], 0
+    for f in res.get("fakta", []):
+        good, why = verify(f, pages)
+        f["terverifikasi"], f["cek"] = good, why
+        f["sumber"] = _source(d["ticker"], kind, res, int(f.get("halaman") or 0))
+        facts.append(f)
+        ok += good
+    out = {"file": d["name"], "file_id": fid, "ticker": d["ticker"], "jenis": kind, "judul": res.get("judul"),
+           "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": _MODEL_CACHE.get("m", MODEL),
+           "diekstrak": now.isoformat(), "halaman_tanpa_teks": sum(1 for p in pages if not p.strip()),
+           "fakta": facts}
+    path = cfg.WORK_DIR / (re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    st.upload(path, d["folder"], path.name, "application/json")
+    d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=datetime.now(timezone.utc).isoformat(),
+             vver=VVER)
+    d.pop("error", None)
+    log.info("%s: %d fakta, %d terverifikasi.", d["name"], len(facts), ok)
+    try:
+        local.unlink()
+    except OSError:
+        pass
 
 
 VVER = 2   # versi pemeriksa kutipan; dokumen lama diperiksa ulang tanpa memanggil Gemini lagi

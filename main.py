@@ -71,6 +71,8 @@ def cmd_ekstrak(args):
     from core.storage import get_storage
     from core.sysfiles import watchlist
     st = get_storage()
+    if args.paksa:                       # dokumen yang dilewati (mis. annual report lama) diekstrak atas permintaan
+        print(f"Dimasukkan lagi ke antrean: {docs.requeue(st, args.paksa.replace(';', ',').split(','))} dokumen")
     docs.route_support(st, watchlist())
     q = docs.extract_pending(st, max_docs=args.max)
     print(f"Antrean ekstraksi: {q.get('pending', 0)} dokumen menunggu; tunggu kuota sampai: {q.get('retry_after') or '-'}")
@@ -135,7 +137,8 @@ def main():
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
-    e.add_argument("--max", type=int, default=10)
+    e.add_argument("--max", type=int, default=30)
+    e.add_argument("--paksa", default="", help="kode emiten (koma): ekstrak juga dokumen yang dilewati")
     r = sub.add_parser("run-all")
     r.add_argument("--no-scrape", action="store_true")
     r.add_argument("--force", action="store_true")

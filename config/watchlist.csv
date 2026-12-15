@@ -1,51 +1,140 @@
-ticker,nama,sektor,musiman
-BBCA,Bank Central Asia Tbk,Finance,
-BBRI,Bank Rakyat Indonesia (Persero) Tbk,Finance,
-BMRI,Bank Mandiri (Persero) Tbk,Finance,
-ADRO,Alamtri Resources Indonesia Tbk,Energy,
-ITMG,Indo Tambangraya Megah Tbk,Energy,
-BRIS,Bank Syariah Indonesia Tbk,Finance,
-PTBA,Bukit Asam Tbk,Energy,
-TAPG,Triputra Agro Persada Tbk,Consumer Non-Cyclicals,Y
-UNTR,United Tractors Tbk,Industrials,
-BBNI,Bank Negara Indonesia Tbk,Finance,
-KLBF,Kalbe Farma Tbk,Healthcare,
-ICBP,Indofood CBP Sukses Makmur Tbk,Consumer Non-Cyclicals,Y
-LSIP,PP London Sumatra Indonesia Tbk,Consumer Non-Cyclicals,Y
-TLKM,Telkom Indonesia (Persero) Tbk,Infrastructures,
-TKIM,Pabrik Kertas Tjiwi Kimia Tbk,Basic Materials,
-MYOR,Mayora Indah Tbk,Consumer Non-Cyclicals,Y
-DSNG,Dharma Satya Nusantara Tbk,Consumer Non-Cyclicals,Y
-BFIN,BFI Finance Indonesia Tbk,Finance,
-AADI,Adaro Andalan Indonesia Tbk,Energy,
-ASII,Astra International Tbk,Industrials,
-HMSP,Hanjaya Mandala Sampoerna Tbk,Consumer Non-Cyclicals,Y
-BBTN,Bank Tabungan Negara (Persero) Tbk,Finance,
-SIDO,Industri Jamu dan Farmasi Sido Muncul Tbk,Healthcare,
-BDMN,Bank Danamon Indonesia Tbk,Finance,
-RAJA,Rukun Raharja Tbk,Energy,
-UNVR,Unilever Indonesia Tbk,Consumer Non-Cyclicals,Y
-TOWR,Sarana Menara Nusantara Tbk,Infrastructures,
-CPIN,Charoen Pokphand Indonesia Tbk,Consumer Non-Cyclicals,Y
-RMKE,RMK Energy Tbk,Energy,
-MIKA,Mitra Keluarga Karyasehat Tbk,Healthcare,
-SCMA,Surya Citra Media Tbk,Consumer Cyclicals,
-MARK,Mark Dynamics Indonesia Tbk,Industrials,
-ADMR,Adaro Minerals Indonesia Tbk,Energy,
-JPFA,Japfa Comfeed Indonesia Tbk,Consumer Non-Cyclicals,Y
-CMRY,Cisarua Mountain Dairy Tbk,Consumer Non-Cyclicals,Y
-STAA,Sumber Tani Agung Resources Tbk,Consumer Non-Cyclicals,Y
-IMPC,Impack Pratama Industri Tbk,Industrials,
-AKRA,AKR Corporindo Tbk,Energy,
-DEWA,Darma Henwa Tbk,Energy,
-ISAT,Indosat Tbk,Infrastructures,
-DMAS,Puradelta Lestari Tbk,Property & Real Estate,
-EMTK,Elang Mahkota Teknologi Tbk,Technology,
-ENRG,Energi Mega Persada Tbk,Energy,
-PGEO,Pertamina Geothermal Energy Tbk,Infrastructures,
-INCO,Vale Indonesia Tbk,Basic Materials,
-INKP,Indah Kiat Pulp and Paper Tbk,Basic Materials,
-ESSA,ESSA Industries Indonesia Tbk,Basic Materials,
-AALI,Astra Agro Lestari Tbk,Consumer Non-Cyclicals,Y
-MAPI,Mitra Adiperkasa Tbk,Consumer Cyclicals,
-ANTM,Aneka Tambang Tbk,Basic Materials,
+ticker,nama,sektor,musiman,narasi_mulai
+BBCA,Bank Central Asia Tbk,Finance,,
+BBRI,Bank Rakyat Indonesia (Persero) Tbk,Finance,,
+BMRI,Bank Mandiri (Persero) Tbk,Finance,,
+BBNI,Bank Negara Indonesia Tbk,Finance,,
+BBTN,Bank Tabungan Negara (Persero) Tbk,Finance,,
+BFIN,BFI Finance Indonesia Tbk,Finance,,
+BRIS,Bank Syariah Indonesia Tbk,Finance,,
+BJTM,Bank Pembangunan Daerah Jawa Timur Tbk,Finance,,FY26
+BTPS,Bank BTPN Syariah Tbk,Finance,,FY26
+BDMN,Bank Danamon Indonesia Tbk,Finance,,
+BJBR,Bank Pembangunan Daerah Jawa Barat dan Banten Tbk,Finance,,FY26
+ARTO,Bank Jago Tbk,Finance,,FY26
+BNGA,Bank CIMB Niaga Tbk,Finance,,FY26
+NISP,Bank OCBC NISP Tbk,Finance,,FY26
+TUGU,Asuransi Tugu Pratama Indonesia Tbk,Finance,,FY26
+ADRO,Alamtri Resources Indonesia Tbk,Energy,,
+ITMG,Indo Tambangraya Megah Tbk,Energy,,
+PTBA,Bukit Asam Tbk,Energy,,
+AADI,Adaro Andalan Indonesia Tbk,Energy,,
+AKRA,AKR Corporindo Tbk,Energy,,
+ADMR,Adaro Minerals Indonesia Tbk,Energy,,
+DEWA,Darma Henwa Tbk,Energy,,
+RAJA,Rukun Raharja Tbk,Energy,,
+ENRG,Energi Mega Persada Tbk,Energy,,
+PGAS,Perusahaan Gas Negara Tbk,Energy,,FY26
+TEBE,Dana Brata Luhur Tbk,Energy,,FY26
+RMKE,RMK Energy Tbk,Energy,,
+MEDC,Medco Energi Internasional Tbk,Energy,,FY26
+BUMI,Bumi Resources Tbk,Energy,,FY26
+HRUM,Harum Energy Tbk,Energy,,FY26
+IATA,Karya Pacific Energy Tbk,Energy,,FY26
+CUAN,Petrindo Jaya Kreasi Tbk,Energy,,FY26
+BYAN,Bayan Resources Tbk,Energy,,FY26
+DSSA,Dian Swastatika Sentosa Tbk,Energy,,FY26
+BSSR,Baramulti Suksessarana Tbk,Energy,,FY26
+ELSA,Elnusa Tbk,Energy,,FY26
+SGER,Sumber Global Energy Tbk,Energy,,FY26
+KKGI,Resource Alam Indonesia Tbk,Energy,,FY26
+INDY,Indika Energy Tbk,Energy,,FY26
+PTRO,Petrosea Tbk,Energy,,FY26
+ABMM,ABM Investama Tbk,Energy,,FY26
+RATU,Raharja Energi Cepu Tbk,Energy,,FY26
+UNIQ,Ulima Nitra Tbk,Energy,,FY26
+KLBF,Kalbe Farma Tbk,Healthcare,,
+MIKA,Mitra Keluarga Karyasehat Tbk,Healthcare,,
+SIDO,Industri Jamu dan Farmasi Sido Muncul Tbk,Healthcare,,
+HEAL,Medikaloka Hermina Tbk,Healthcare,,FY26
+PRDA,Prodia Widyahusada Tbk,Healthcare,,FY26
+DKHH,Cipta Sarana Medika Tbk,Healthcare,,FY26
+OMED,Jayamas Medica Industri Tbk,Healthcare,,FY26
+ULTJ,Ultrajaya Milk Industry & Trading Company Tbk,Consumer Non-Cyclicals,Y,FY26
+TAPG,Triputra Agro Persada Tbk,Consumer Non-Cyclicals,Y,
+ICBP,Indofood CBP Sukses Makmur Tbk,Consumer Non-Cyclicals,Y,
+CPIN,Charoen Pokphand Indonesia Tbk,Consumer Non-Cyclicals,Y,
+CMRY,Cisarua Mountain Dairy Tbk,Consumer Non-Cyclicals,Y,
+INDF,Indofood Sukses Makmur Tbk,Consumer Non-Cyclicals,Y,FY26
+LSIP,PP London Sumatra Indonesia Tbk,Consumer Non-Cyclicals,Y,
+UNVR,Unilever Indonesia Tbk,Consumer Non-Cyclicals,Y,
+JPFA,Japfa Comfeed Indonesia Tbk,Consumer Non-Cyclicals,Y,
+AALI,Astra Agro Lestari Tbk,Consumer Non-Cyclicals,Y,
+AMRT,Sumber Alfaria Trijaya Tbk,Consumer Non-Cyclicals,Y,FY26
+MYOR,Mayora Indah Tbk,Consumer Non-Cyclicals,Y,
+DSNG,Dharma Satya Nusantara Tbk,Consumer Non-Cyclicals,Y,
+WIIM,Wismilak Inti Makmur Tbk,Consumer Non-Cyclicals,Y,FY26
+HMSP,Hanjaya Mandala Sampoerna Tbk,Consumer Non-Cyclicals,Y,
+GGRM,Gudang Garam Tbk,Consumer Non-Cyclicals,Y,FY26
+STAA,Sumber Tani Agung Resources Tbk,Consumer Non-Cyclicals,Y,
+CLEO,Sariguna Primatirta Tbk,Consumer Non-Cyclicals,Y,FY26
+VICI,Victoria Care Indonesia Tbk,Consumer Non-Cyclicals,Y,FY26
+SIMP,Salim Ivomas Pratama Tbk,Consumer Non-Cyclicals,Y,FY26
+MIDI,Midi Utama Indonesia Tbk,Consumer Non-Cyclicals,Y,FY26
+SMSM,Selamat Sempurna Tbk,Consumer Cyclicals,,FY26
+MAPA,MAP Aktif Adiperkasa Tbk,Consumer Cyclicals,,FY26
+ACES,Aspirasi Hidup Indonesia Tbk,Consumer Cyclicals,,FY26
+AUTO,Astra Otoparts Tbk,Consumer Cyclicals,,FY26
+ERAA,Erajaya Swasembada Tbk,Consumer Cyclicals,,FY26
+SCMA,Surya Citra Media Tbk,Consumer Cyclicals,,
+HRTA,Hartadinata Abadi Tbk,Consumer Cyclicals,,FY26
+MAPI,Mitra Adiperkasa Tbk,Consumer Cyclicals,,
+MPMX,Mitra Pinasthika Mustika Tbk,Consumer Cyclicals,,FY26
+PART,Cipta Perdana Lancar Tbk,Consumer Cyclicals,,FY26
+TLKM,Telkom Indonesia (Persero) Tbk,Infrastructures,,
+TOWR,Sarana Menara Nusantara Tbk,Infrastructures,,
+JSMR,Jasa Marga (Persero) Tbk,Infrastructures,,FY26
+ISAT,Indosat Tbk,Infrastructures,,
+POWR,Cikarang Listrindo Tbk,Infrastructures,,FY26
+BREN,Barito Renewables Energy Tbk,Infrastructures,,FY26
+KETR,Ketrosden Triasmitra Tbk,Infrastructures,,FY26
+KEEN,Kencana Energi Lestari Tbk,Infrastructures,,FY26
+MTEL,Dayamitra Telekomunikasi Tbk,Infrastructures,,FY26
+TOTL,Total Bangun Persada Tbk,Infrastructures,,FY26
+PGEO,Pertamina Geothermal Energy Tbk,Infrastructures,,
+INET,Sinergi Inti Andalan Prima Tbk,Infrastructures,,FY26
+IPCC,Indonesia Kendaraan Terminal Tbk,Infrastructures,,FY26
+SSIA,Surya Semesta Internusa Tbk,Infrastructures,,FY26
+UNTR,United Tractors Tbk,Industrials,,
+ASII,Astra International Tbk,Industrials,,
+MARK,Mark Dynamics Indonesia Tbk,Industrials,,
+IMPC,Impack Pratama Industri Tbk,Industrials,,
+ASGR,Astra Graphia Tbk,Industrials,,FY26
+SMIL,Sarana Mitra Luas Tbk,Industrials,,FY26
+BNBR,Bakrie & Brothers Tbk,Industrials,,FY26
+MUTU,Mutuagung Lestari Tbk,Industrials,,FY26
+ARNA,Arwana Citramulia Tbk,Industrials,,FY26
+SPTO,Surya Pertiwi Tbk,Industrials,,FY26
+AVIA,Avia Avian Tbk,Basic Materials,,FY26
+ANTM,Aneka Tambang Tbk,Basic Materials,,
+INKP,Indah Kiat Pulp and Paper Tbk,Basic Materials,,
+INCO,Vale Indonesia Tbk,Basic Materials,,
+ESSA,ESSA Industries Indonesia Tbk,Basic Materials,,
+INTP,Indocement Tunggal Prakarsa Tbk,Basic Materials,,FY26
+ARCI,Archi Indonesia Tbk,Basic Materials,,FY26
+TINS,Timah (Persero) Tbk,Basic Materials,,FY26
+BRMS,Bumi Resources Minerals Tbk,Basic Materials,,FY26
+AMMN,Amman Mineral Internasional Tbk,Basic Materials,,FY26
+SMGR,Semen Indonesia (Persero) Tbk,Basic Materials,,FY26
+NICL,Pam Mineral Tbk,Basic Materials,,FY26
+TKIM,Pabrik Kertas Tjiwi Kimia Tbk,Basic Materials,,
+DKFT,Central Omega Resources Tbk,Basic Materials,,FY26
+NCKL,Trimegah Bangun Persada Tbk,Basic Materials,,FY26
+SRSN,Indo Acidatama Tbk,Basic Materials,,FY26
+BRPT,Barito Pacific Tbk,Basic Materials,,FY26
+TPIA,Chandra Asri Pacific Tbk,Basic Materials,,FY26
+MBMA,Merdeka Battery Materials Tbk,Basic Materials,,FY26
+MDKA,Merdeka Copper Gold Tbk,Basic Materials,,FY26
+DMAS,Puradelta Lestari Tbk,Property & Real Estate,,
+CTRA,Ciputra Development Tbk,Property & Real Estate,,FY26
+PWON,Pakuwon Jati Tbk,Property & Real Estate,,FY26
+BSDE,Bumi Serpong Damai Tbk,Property & Real Estate,,FY26
+LPKR,Lippo Karawaci Tbk,Property & Real Estate,,FY26
+CBDK,Bangun Kosambi Sukses Tbk,Property & Real Estate,,FY26
+GPRA,Perdana Gapuraprima Tbk,Property & Real Estate,,FY26
+KIJA,Kawasan Industri Jababeka Tbk,Property & Real Estate,,FY26
+SMRA,Summarecon Agung Tbk,Property & Real Estate,,FY26
+PANI,Pantai Indah Kapuk Dua Tbk,Property & Real Estate,,FY26
+BKSL,Sentul City Tbk,Property & Real Estate,,FY26
+EMTK,Elang Mahkota Teknologi Tbk,Technology,,
+WIFI,Solusi Sinergi Digital Tbk,Technology,,FY26
+SMDR,Samudera Indonesia Tbk,Transportation & Logistic,,FY26

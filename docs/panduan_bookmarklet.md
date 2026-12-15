@@ -39,7 +39,8 @@ Tips: bila laptop memasang **Google Drive for desktop**, atur Chrome (Settings �
    memakai lagi 50 emiten bawaan.
 
 Agar emiten baru juga **dianalisis** Bot 2/3 (bukan hanya disimpan), tambahkan juga ke `_Sistem/watchlist.csv` di Drive
-(kolom `ticker,nama,sektor,musiman`): siapkan di Excel, **File › Save As › CSV UTF-8**, beri nama `watchlist.csv`, lalu
+(kolom `ticker,nama,sektor,musiman,narasi_mulai`; `narasi_mulai` opsional, mis. `FY26` = data tetap diolah
+tetapi narasi Discord emiten itu baru dikirim mulai FY26; kosong = ikut `narrate_from` di settings): siapkan di Excel, **File › Save As › CSV UTF-8**, beri nama `watchlist.csv`, lalu
 di Drive klik kanan file `_Sistem/watchlist.csv` lama › **File information › Manage versions › Upload new version**
 (jangan unggah sebagai file baru, agar tidak ada dua file bernama sama). Emiten di luar watchlist bot: laporan
 keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/_Tidak Dikenali`.

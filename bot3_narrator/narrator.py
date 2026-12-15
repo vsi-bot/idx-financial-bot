@@ -35,11 +35,18 @@ def _meta(data):
 def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None = None) -> list[str]:
     st = get_storage()
     data = data or store.load(ticker)
+    wl = watchlist().get(ticker, {})
     start = Period.parse_label(cfg.DATA["narrate_from"])
+    own = str(wl.get("narasi_mulai") or "").strip()   # kolom watchlist: narasi emiten ini mulai periode tsb (mis. FY26)
+    if own:
+        try:
+            start = Period.parse_label(own)
+        except ValueError:
+            log.warning("%s: narasi_mulai '%s' tidak dikenal (contoh: FY26, 1Q27); memakai %s.", ticker, own,
+                        cfg.DATA["narrate_from"])
     notes = analyst_notes()
     meta = _meta(data)
     staged = []
-    wl = watchlist().get(ticker, {})
     holds = []
 
     def hold(P, reason, fix):

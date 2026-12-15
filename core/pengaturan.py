@@ -2,7 +2,8 @@
 
 Tab yang dibaca bot (judul kolom di baris 1, urutan kolom bebas):
   Emiten             : Kode | Nama | Sektor | Rilis (Ya/Tahan/Tidak) | Narasi (Otomatis/Antrean Claude) |
-                       Musiman (Ya/Tidak) | Template OK (Ya/Tidak) | Catatan (tidak dibaca bot)
+                       Narasi Mulai (mis. FY26; kosong = bawaan) | Musiman (Ya/Tidak) | Template OK (Ya/Tidak) |
+                       Catatan (tidak dibaca bot)
   Catatan Analis     : Kode | Periode | Catatan
   Struktur & Koreksi : Jenis (Struktur/Koreksi) | Kode | Periode atau Pos | Keterangan
 
@@ -27,7 +28,7 @@ SECTORS = ["Energy", "Basic Materials", "Industrials", "Consumer Non-Cyclicals",
 RILIS = ["Ya", "Tahan", "Tidak"]
 NARASI = ["Otomatis", "Antrean Claude"]
 YN = ["Ya", "Tidak"]
-EMITEN_COLS = ["Kode", "Nama", "Sektor", "Rilis", "Narasi", "Musiman", "Template OK", "Catatan"]
+EMITEN_COLS = ["Kode", "Nama", "Sektor", "Rilis", "Narasi", "Narasi Mulai", "Musiman", "Template OK", "Catatan"]
 _state: dict = {}
 
 
@@ -100,6 +101,13 @@ def _parse(tabs, st, sysf) -> dict | None:
         bad = [nm for nm, v in (("Rilis", rilis), ("Narasi", narasi), ("Musiman", mus), ("Template OK", tok)) if v is None]
         if not r.get("nama"):
             bad.append("Nama kosong")
+        mulai = (r.get("narasi mulai") or "").strip().upper()
+        if mulai:
+            try:
+                from core.periods import Period
+                Period.parse_label(mulai)
+            except Exception:
+                bad.append(f"Narasi Mulai '{mulai}' (contoh: FY26, 1Q27)")
         if bad:
             errors.append(f"baris {i} ({kode}): isian tidak valid pada " + ", ".join(bad)
                           + (" - memakai pengaturan valid terakhir" if kode in last_em else " - emiten dilewati"))
@@ -107,7 +115,7 @@ def _parse(tabs, st, sysf) -> dict | None:
                 em[kode] = last_em[kode]
             continue
         em[kode] = {"nama": r["nama"], "sektor": sektor, "rilis": rilis, "narasi": narasi,
-                    "musiman": mus == "Ya", "template_ok": tok == "Ya"}
+                    "musiman": mus == "Ya", "template_ok": tok == "Ya", "narasi_mulai": mulai}
     notes, struktur, koreksi = {}, {}, {}
     for r in _rows(tabs, "Catatan Analis") or []:
         if r.get("kode") and r.get("periode") and r.get("catatan"):
@@ -167,12 +175,12 @@ def _create(st, sysf):
 
     ws = wb.active
     ws.title = "Emiten"
-    sheet(ws, EMITEN_COLS, [8, 42, 24, 9, 16, 10, 13, 40])
+    sheet(ws, EMITEN_COLS, [8, 42, 24, 9, 16, 13, 10, 13, 40])
     for tk, v in sorted(wl.items()):
         ws.append([tk, v["nama"], v["sektor"], "Ya", "Antrean Claude" if ("ALL" in cm or tk in cm) else "Otomatis",
-                   "Ya" if v["musiman"] else "Tidak", "Ya" if tk in ok else "Tidak", ""])
+                   v.get("narasi_mulai", ""), "Ya" if v["musiman"] else "Tidak", "Ya" if tk in ok else "Tidak", ""])
     n = 1000
-    for col, opts in (("C", SECTORS), ("D", RILIS), ("E", NARASI), ("F", YN), ("G", YN)):
+    for col, opts in (("C", SECTORS), ("D", RILIS), ("E", NARASI), ("G", YN), ("H", YN)):
         dv = DataValidation(type="list", formula1='"' + ",".join(opts) + '"', allow_blank=True)
         ws.add_data_validation(dv)
         dv.add(f"{col}2:{col}{n}")
@@ -199,6 +207,7 @@ def _create(st, sysf):
         "Rilis: Ya = dianalisis & dikirim ke Discord; Tahan = dianalisis tetapi tidak dikirim (masuk notifikasi); "
         "Tidak = emiten tidak dianalisis.",
         "Narasi: Antrean Claude = narasi ditulis lewat Claude Project lalu dicek bot; Otomatis = narasi bot langsung.",
+        "Narasi Mulai: periode pertama yang dibuatkan narasi untuk emiten ini (mis. FY26, 1Q27); kosong = bawaan bot.",
         "Musiman: Ya = perbandingan kuartal (QoQ) diberi catatan musiman.",
         "Template OK: Ya = tabel emiten dengan template baru sudah ditinjau, tidak perlu ditahan lagi.",
         "Catatan: bebas, tidak dibaca bot.",

@@ -43,7 +43,9 @@ def legacy_watchlist() -> dict[str, dict]:
         out[r["ticker"].strip().upper()] = {"nama": r["nama"].strip(), "sektor": sektor,
                                             # kolom kosong/tidak ada: bawaan musiman untuk consumer non-cyclicals
                                             "musiman": mus in ("Y", "YA", "YES", "1") if "musiman" in r and r["musiman"] is not None
-                                            else sektor == "Consumer Non-Cyclicals"}
+                                            else sektor == "Consumer Non-Cyclicals",
+                                            # narasi emiten ini mulai periode tsb (mis. FY26); kosong = settings narrate_from
+                                            "narasi_mulai": (r.get("narasi_mulai") or "").strip().upper()}
     return out
 
 
@@ -108,7 +110,8 @@ def watchlist() -> dict[str, dict]:
     p = _cfg()
     if not p:
         return legacy_watchlist()
-    return {tk: {"nama": v["nama"], "sektor": v["sektor"], "musiman": v["musiman"]}
+    return {tk: {"nama": v["nama"], "sektor": v["sektor"], "musiman": v["musiman"],
+                 "narasi_mulai": v.get("narasi_mulai", "")}
             for tk, v in p["emiten"].items() if v["rilis"] != "Tidak"}
 
 

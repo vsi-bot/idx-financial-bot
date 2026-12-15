@@ -16,12 +16,12 @@ st = get_storage()
 inbox = TMP / "drive" / "Inbox"
 inbox.mkdir(parents=True)
 PUBEX = PDF + b"pubex"
-(inbox / "ARSIP BBCA Press Release 20230501 - sp23.pdf").write_bytes(PDF + b"sp23")
+(inbox / "ARSIP BBCA Press Release 20250501 - sp25.pdf").write_bytes(PDF + b"sp25")
 (inbox / "BBCA Public Expose 20261214 - pubex.pdf").write_bytes(PUBEX)
 wl = {"BBCA": {}}
 docs.route_support(st, wl)
 root = TMP / "drive" / "Emiten" / "BBCA" / docs.SUPPORT_DIR
-assert (root / "Arsip" / "ARSIP BBCA Press Release 20230501 - sp23.pdf").exists()
+assert (root / "Arsip" / "ARSIP BBCA Press Release 20250501 - sp25.pdf").exists()
 assert (root / "BBCA Public Expose 20261214 - pubex.pdf").exists()
 q = docs.load_queue(st)
 names = [d["name"] for d in q["docs"].values()]

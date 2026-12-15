@@ -6,6 +6,8 @@
  * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); per emiten semua dokumen 5 tahun, terbaru -> terlama,
  *   baru pindah ke emiten berikutnya. Setelah lengkap, emiten pindah ke "Update rutin".
  * - "Isi mundur": sama, untuk semua emiten. Maks. 100 file per klik. Lampiran tak penting dilewati (opini auditor tetap).
+ * Aturan tahun (bergeser): laporan keuangan 5 tahun; annual report & pubex 2 tahun buku terakhir; presentasi & siaran pers
+ * 2 tahun terbit terakhir (tahun ini & tahun lalu). Sama dengan core/aturan_dokumen.py di bot.
  * - "Isi mundur": dokumen 5 tahun ke belakang, dari yang terbaru, maks. 50 file per klik.
  * File diunduh ke folder Download dengan nama yang dikenali Bot 1; seret ke Google Drive > Inbox.
  *
@@ -16,6 +18,8 @@
 (async () => {
   const DEFAULT_WL = "__WATCHLIST__".split(" ").filter(Boolean);
   const DEFAULT_NEW = "__BARU__".split(" ").filter(Boolean);    // emiten yang baru masuk watchlist (narasi_mulai terisi)
+  // aturan tahun (bergeser): annual report & pubex tahun buku >= tahun ini - 2; presentasi & siaran pers terbit >= tahun ini - 1
+  const THIS_YEAR = new Date().getFullYear(), MIN_FY = THIS_YEAR - 2, MIN_PUB = THIS_YEAR - 1;
   const BACKFILL_YEARS = 5, NEW_DAYS = 10, MAX_FILES = 100, MAX_CALLS = 150, ARCHIVE_DAYS = 180;
   const KINDS = [
     ["annual_report", /laporan tahunan|annual report/i, "Annual Report"],
@@ -142,6 +146,20 @@
     return res.length ? (g(res[0], "Attachments") || []) : [];
   }
 
+  // tahun buku: dari judul ("tahun buku 2024", "FY2024", "Laporan Tahunan 2024"), selain itu tahun terbit - 1
+  function bookYear(kind, title, published) {
+    if (kind !== "annual_report" && kind !== "pubex") return null;
+    const m = title.match(/tahun\s*buku\s*(20\d\d)/i) || title.match(/FY\s?(20\d\d)/i) ||
+      (kind === "annual_report" ? title.match(/(?:laporan tahunan|annual report)\D{0,20}(20\d\d)/i) : null);
+    if (m) return +m[1];
+    const y = +(String(published).slice(0, 4)) || THIS_YEAR;
+    return y - 1;
+  }
+  function keepDoc(kind, fy, published) {
+    if (kind === "annual_report" || kind === "pubex") return fy >= MIN_FY;
+    return (+(String(published).slice(0, 4)) || THIS_YEAR) >= MIN_PUB;
+  }
+
   async function announcements(tk, from, to, list = WL) {
     const out = [], seen = new Set(), size = 100;
     for (let page = 0; page < 10; page++) {
@@ -163,8 +181,11 @@
           lamp: String(g(a, "IsAttachment")) === "true" }))
           .filter(a => a.url && extOf(a.orig || a.url) === "pdf" && !SR.test(a.orig) && !SR.test(a.url) && (!JUNK.test(a.orig) || AUDIT.test(a.orig)));
         if (atts.some(a => a.lamp)) atts = atts.filter(a => a.lamp || AUDIT.test(a.orig));   // ada lampiran isi: surat utama dilewati
+        const published = g(p, "TglPengumuman") || "";
+        const fy = bookYear(kind[0], title, published);
+        if (!keepDoc(kind[0], fy, published)) continue;                     // di luar aturan tahun
         for (const a of atts)
-          out.push({ url: a.url, tk: code, kind: kind[0], label: kind[2], orig: a.orig, published: g(p, "TglPengumuman") || "" });
+          out.push({ url: a.url, tk: code, kind: kind[0], label: kind[2], orig: a.orig, published, fy });
       }
       if (reps.length < size || !fresh || seen.size >= (g(d, "ResultCount") || 0)) break;
     }
@@ -186,7 +207,8 @@
 
   function docName(it, archive) {
     const day = it.year ? "FY" + it.year : (String(it.published).slice(0, 10).replace(/-/g, "") || ymd(new Date()));
-    return (archive ? "ARSIP " : "") + safeName(it.tk + " " + it.label + " " + day + " - " + it.orig, "pdf");
+    const tb = !it.year && it.fy ? "TB" + it.fy + " " : "";                   // tahun buku pubex/annual report
+    return (archive ? "ARSIP " : "") + safeName(it.tk + " " + it.label + " " + tb + day + " - " + it.orig, "pdf");
   }
 
   // ------------------------------------------------------------------ unduh
@@ -263,9 +285,9 @@
   function tasksFor(tk) {
     const today = new Date(), y0 = today.getFullYear() - BACKFILL_YEARS, out = [];
     for (const p of periodsSince(y0)) out.push({ key: "fs|" + tk + "|" + p.key, when: p.end, p, tk, t: "fs" });
-    for (let y = y0; y < today.getFullYear(); y++)
+    for (let y = MIN_FY; y < today.getFullYear(); y++)                       // annual report: 2 tahun buku terakhir
       out.push({ key: "ar|" + tk + "|" + y, when: new Date(Math.min(new Date(y + 1, 3, 30), today)), y, tk, t: "ar" });
-    for (let y = y0; y <= today.getFullYear(); y++)
+    for (let y = Math.min(MIN_PUB, MIN_FY + 1); y <= today.getFullYear(); y++) // pengumuman: hanya tahun yang bisa lolos aturan
       out.push({ key: "ann|" + tk + "|" + y, when: new Date(Math.min(new Date(y, 11, 31), today)), y, tk, t: "ann" });
     return out.filter(t => !db.tasks[t.key]).sort((a, b) => b.when - a.when);
   }
@@ -280,13 +302,13 @@
       const atts = (await financialFiles(t.tk, { year: t.y }, "rda"))
         .filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || "") && !JUNK.test(a.File_Name || ""))
         .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
-      const latest = t.y === today.getFullYear() - 1;
-      items = atts.map(a => ({ url: a.File_Path, tk: t.tk,
-        name: docName({ tk: t.tk, label: "Annual Report", year: t.y, orig: a.File_Name }, !latest) }));
+      items = atts.map(a => ({ url: a.File_Path, tk: t.tk,                    // dalam aturan: tidak diarsipkan
+        name: docName({ tk: t.tk, label: "Annual Report", year: t.y, orig: a.File_Name }, false) }));
     } else {
       const end = new Date(Math.min(new Date(t.y, 11, 31), today));
       const docs = await announcements(t.tk, t.y + "0101", ymd(end), [t.tk]);
-      items = docs.map(d => ({ url: d.url, tk: d.tk, name: docName(d, (today - new Date(d.published || today)) / 864e5 > ARCHIVE_DAYS) }));
+      items = docs.map(d => ({ url: d.url, tk: d.tk,
+        name: docName(d, d.kind !== "annual_report" && (today - new Date(d.published || today)) / 864e5 > ARCHIVE_DAYS) }));
     }
     const fail = await grabAll(byPriority(fresh(items)));
     const remaining = fresh(items).length;

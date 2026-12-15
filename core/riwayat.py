@@ -77,6 +77,9 @@ def collect(st, state: dict, wl: dict) -> tuple[list[dict], list[dict], list[str
 
 
 def build(st, state: dict, wl: dict, changed: bool = False, force: bool = False) -> str | None:
+    wl_sig = ",".join(sorted(wl))
+    if state.get("riwayat_wl") != wl_sig:          # watchlist berubah (emiten ditambah/dihapus): perbarui sekarang
+        force = True
     if not (force or due(state, changed)):
         return None
     from openpyxl import Workbook
@@ -125,6 +128,7 @@ def build(st, state: dict, wl: dict, changed: bool = False, force: bool = False)
         st.upload(path, folder, NAME + ".xlsx")
         url = ""
     state["riwayat_at"] = datetime.now(timezone.utc).isoformat()
+    state["riwayat_wl"] = wl_sig
     state["riwayat_url"] = url or state.get("riwayat_url", "")
     log.info("Riwayat Dokumen diperbarui: %s emiten, %s kunci.", len(rows), len(keys))
     return url

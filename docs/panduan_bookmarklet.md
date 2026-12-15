@@ -42,7 +42,7 @@ Agar emiten baru juga **dianalisis** Bot 2/3 (bukan hanya disimpan), tambahkan j
 (kolom `ticker,nama,sektor,musiman`): siapkan di Excel, **File › Save As › CSV UTF-8**, beri nama `watchlist.csv`, lalu
 di Drive klik kanan file `_Sistem/watchlist.csv` lama › **File information › Manage versions › Upload new version**
 (jangan unggah sebagai file baru, agar tidak ada dua file bernama sama). Emiten di luar watchlist bot: laporan
-keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/Tidak Dikenal`.
+keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/_Tidak Dikenali`.
 
 ## Yang terjadi di Drive
 - Laporan keuangan → folder periode emiten (sebelum 2025 diarsipkan otomatis oleh Bot 1). File kembar dibuang otomatis.

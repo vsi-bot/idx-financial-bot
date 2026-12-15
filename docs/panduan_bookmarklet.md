@@ -22,8 +22,8 @@ Firefox: klik kanan bilah bookmark → **Add Bookmark…** → isi Name dan URL 
 3. Pilih tugas (satu tugas berjalan pada satu waktu; semua memakai catatan yang sama sehingga tidak bentrok/dobel):
    - **Update rutin (10 hari)**: emiten terdaftar; pengumuman 10 hari terakhir (annual report, pubex, presentasi,
      siaran pers) + laporan keuangan 2 periode terakhir. Emiten yang sudah punya Excel tidak dicek lagi.
-   - **Emiten baru (N)**: emiten yang baru masuk daftar (rebalancing): laporan keuangan 2 periode terakhir, annual
-     report terakhir, pengumuman 10 hari. Emiten yang sudah beres otomatis pindah ke Update rutin. Emiten yang
+   - **Emiten baru (N)**: emiten yang baru masuk daftar (rebalancing): laporan keuangan, annual
+     report terakhir, pengumuman 10 hari; laporan keuangan diambil 5 periode terakhir agar YoY & QoQ langsung bisa dihitung. Emiten yang sudah beres otomatis pindah ke Update rutin. Emiten yang
      ditambahkan lewat **Daftar emiten** otomatis masuk antrean ini.
    - **Isi mundur (50 file)**: dokumen 5 tahun ke belakang, dari yang terbaru. Klik berulang sampai
      "✅ Isi mundur selesai".

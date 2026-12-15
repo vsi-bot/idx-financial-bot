@@ -3,7 +3,7 @@
  * Dijalankan oleh ANDA di browser Anda sendiri, di halaman www.idx.co.id (lolos Cloudflare karena Anda yang membuka).
  * Tugas terpisah agar tidak bentrok (satu tugas berjalan pada satu waktu, catatan bersama):
  * - "Update rutin": emiten terdaftar; pengumuman 10 hari terakhir + laporan keuangan 2 periode terakhir.
- * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); LK 2 periode terakhir, annual report terakhir,
+ * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); LK 5 periode terakhir, annual report terakhir,
  *   pengumuman 10 hari. Setelah selesai, emiten pindah ke "Update rutin".
  * - "Isi mundur": dokumen 5 tahun ke belakang, dari yang terbaru, maks. 50 file per klik.
  * File diunduh ke folder Download dengan nama yang dikenali Bot 1; seret ke Google Drive > Inbox.
@@ -41,6 +41,19 @@
   // daftar emiten: bisa diganti dari panel (tempel kolom kode saham dari Excel); disimpan di browser ini
   let WL = Array.isArray(db.wl) && db.wl.length ? db.wl : DEFAULT_WL;
   if (!Array.isArray(db.baru)) db.baru = DEFAULT_NEW.filter(t => WL.includes(t));   // antrean "Emiten baru"
+  // perbaikan v6: versi lama menandai laporan keuangan "selesai" sebelum Excel-nya benar-benar terunduh
+  let repaired = 0;
+  if (!db.repairExcel) {
+    const roman = { tw1: "I", tw2: "II", tw3: "III", audit: "(IV|Tahunan|Annual|FY|Audit)" };
+    const got = Object.keys(db.names).concat(Object.keys(db.files).map(u => { try { return decodeURIComponent(u); } catch (e) { return u; } }));
+    for (const k of Object.keys(db.tasks)) {
+      const m = k.match(/^fs\|([A-Z]{4})\|(\d{4})-(tw[123]|audit)$/);
+      if (!m || (db.syncKeys || {})[k]) continue;
+      const re = new RegExp("FinancialStatement-" + m[2] + "-" + roman[m[3]] + "-" + m[1] + "\\.xlsx", "i");
+      if (!got.some(x => re.test(x))) { delete db.tasks[k]; repaired++; }
+    }
+    db.repairExcel = Date.now(); save();
+  }
   const routine = () => WL.filter(t => !db.baru.includes(t));
   const HEADERS = ["KODE", "CODE", "NAMA", "NAME", "EFEK", "LIST", "DATA"];   // judul kolom Excel, bukan kode saham
   const parseCodes = text => [...new Set(String(text).toUpperCase().split(/[^A-Z0-9]+/).filter(t => /^[A-Z]{4}$/.test(t) && !HEADERS.includes(t)))];
@@ -160,7 +173,7 @@
       const ext = extOf(a.File_Name);
       const name = ext === "xlsx" && /FinancialStatement-\d{4}-/i.test(a.File_Name) ? safeName(a.File_Name, ext)
         : safeName(tk + "_" + p.label + "_" + a.File_Name, ext);
-      return { url: a.File_Path, name, tk, what: "LK " + p.label };
+      return { url: a.File_Path, name, tk, what: "LK " + p.label, task: ext === "xlsx" ? "fs|" + tk + "|" + p.key : null };
     });
   }
 
@@ -198,7 +211,10 @@
     for (const it of items) {
       if (!busy) break;
       if (saved >= MAX_FILES) { if (!limitNoted) log("Batas " + MAX_FILES + " file per klik tercapai; klik lagi untuk melanjutkan."); limitNoted = true; break; }
-      try { await grab(it.url, it.name); } catch (e) { fail++; log("  ✗ " + it.name + ": " + e.message); }
+      try {
+        await grab(it.url, it.name);
+        if (it.task) { db.tasks[it.task] = Date.now(); save(); }       // laporan keuangan selesai SETELAH Excel terunduh
+      } catch (e) { fail++; log("  ✗ " + it.name + ": " + e.message); }
     }
     return fail;
   }
@@ -211,15 +227,16 @@
         if (!busy) return false;
         const key = "fs|" + tk + "|" + p.key;
         if (db.tasks[key]) continue;                                        // sudah ada / tercatat
-        const fs = fsItems(tk, p, await financialFiles(tk, p));
-        if (fs.some(f => /\.xlsx$/.test(f.name))) db.tasks[key] = Date.now();   // Excel ada: tidak dicek lagi
-        items.push(...fs);
+        items.push(...fsItems(tk, p, await financialFiles(tk, p)));
         if (++n % 10 === 0) log("  ... " + n + " pengecekan");
       }
     save();
     return true;
   }
   const fresh = items => items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)] && !db.names[it.name]; } catch (e) { return false; } });
+  // urutan unduh: Excel laporan keuangan dulu (wajib untuk Bot 2), lalu PDF laporan, lalu dokumen lain
+  const rank = it => it.task ? 0 : it.what ? 1 : 2;
+  const byPriority = items => items.slice().sort((a, b) => rank(a) - rank(b));
 
   async function modeNew() {
     const list = routine(), today = new Date(), from = new Date(today - NEW_DAYS * 864e5);
@@ -230,7 +247,7 @@
     const ps = periodsSince(today.getFullYear() - 1).slice(-2);
     log("Mengecek laporan keuangan " + ps.map(p => p.label).join(" & ") + "...");
     if (!await recentFs(list, ps, items)) return 0;
-    const todo = fresh(items);
+    const todo = byPriority(fresh(items));
     log("Ditemukan " + todo.length + " file baru.");
     return await grabAll(todo);
   }
@@ -239,10 +256,11 @@
     const list = db.baru.filter(t => WL.includes(t));
     if (!list.length) { log("Tidak ada emiten baru. Emiten baru muncul di sini setelah ditambahkan lewat 'Daftar emiten'."); return 0; }
     const today = new Date(), from = new Date(today - NEW_DAYS * 864e5), lastY = today.getFullYear() - 1;
+    const ps = periodsSince(today.getFullYear() - 2).slice(-5);            // 5 periode terakhir: cukup untuk YoY & QoQ
     log("Emiten baru (" + list.length + "): " + list.slice(0, 15).join(", ") + (list.length > 15 ? ", ..." : ""));
+    log("Laporan keuangan " + ps.map(p => p.label).join(", ") + " + annual report FY" + lastY + " + pengumuman " + NEW_DAYS + " hari.");
     const docs = await announcements("", ymd(from), ymd(today), list);
-    let fail = await grabAll(fresh(docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }))));
-    const ps = periodsSince(lastY).slice(-2);
+    let fail = 0;
     for (const tk of list) {
       if (!busy || saved >= MAX_FILES) break;
       const items = [];
@@ -254,8 +272,9 @@
         items.push(...atts.map(a => ({ url: a.File_Path, tk, name: docName({ tk, label: "Annual Report", year: lastY, orig: a.File_Name }, false) })));
         if (atts.length) db.tasks[arKey] = Date.now();
       }
+      items.push(...docs.filter(d => d.tk === tk).map(d => ({ url: d.url, name: docName(d, false), tk })));
       const before = fail;
-      fail += await grabAll(fresh(items));
+      fail += await grabAll(byPriority(fresh(items)));
       if (fail === before && !fresh(items).length) {                       // emiten ini beres: pindah ke Update rutin
         db.baru = db.baru.filter(t => t !== tk); save();
         log("  ✓ " + tk + " selesai, kini ikut Update rutin.");
@@ -373,7 +392,8 @@
       if (!h.fs.length && !h.ar.length && !h.file.length)
         return log("⚠️ Tidak ada yang terbaca. Salin seluruh sheet 'Per Emiten' (dengan baris judul) atau kolom 'Kunci'.");
       const now = Date.now();
-      h.fs.concat(h.ar).forEach(k => { db.tasks[k] = now; });
+      db.syncKeys = db.syncKeys || {};
+      h.fs.concat(h.ar).forEach(k => { db.tasks[k] = now; db.syncKeys[k] = 1; });
       h.file.forEach(n => { db.names[n] = 1; });
       save(); ed.style.display = "none";
       return log("✅ Riwayat disinkron: " + h.fs.length + " laporan keuangan, " + h.ar.length + " annual report, " +
@@ -403,5 +423,6 @@
         t.filter(k => k.startsWith("fs|")).length + " laporan keuangan, " + t.filter(k => !k.startsWith("fs|")).length +
         " tugas dokumen lain tercatat selesai. Emiten baru menunggu: " + db.baru.length + ". Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ".");
   };
+  if (repaired) log("🔧 Perbaikan: " + repaired + " laporan keuangan yang Excel-nya belum terunduh akan diambil ulang lewat Update rutin / Emiten baru / Isi mundur.");
   log("Siap. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ". Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
 })();

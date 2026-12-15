@@ -130,8 +130,15 @@ def route_support(st, wl: dict) -> list[str]:
                                f"`{F['inbox']}/{F['unknown']}`. Tambahkan kode saham di nama file (mis. `AADI {f['name']}`).",
                                "warn")
             continue
-        dest = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}")
+        archive = f["name"].upper().startswith("ARSIP ")     # dokumen lama dari bookmarklet/isi mundur
+        dest = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}" + ("/Arsip" if archive else ""))
+        if any(c["name"] == f["name"] for c in st.list(dest) if not c["is_folder"]):   # sudah ada: jangan dobel
+            st.move(f["id"], st.folder(f"{F['inbox']}/_Duplikat"), parent)
+            continue
         mv = st.move(f["id"], dest, parent) or {}
+        if archive:                                         # arsip: disimpan saja, tidak diekstrak Gemini
+            moved.append(f"{tk}: {f['name']} (arsip)")
+            continue
         q = q or load_queue(st)
         q["docs"][mv.get("id") or f["id"]] = {"ticker": tk, "name": f["name"], "kind": kind, "folder": dest, "status": "antre",
                               "added": datetime.now(timezone.utc).isoformat(), "attempts": 0}

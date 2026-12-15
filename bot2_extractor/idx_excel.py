@@ -326,7 +326,8 @@ def _general(wb, o: Out, isr, bs):
 
 
 DEBT_WORDS = ("bank loans", "bonds payable", "other borrowings", "lease liabilities", "sukuk",
-              "short-term loans", "long-term loans", "notes payable", "medium term notes")
+              "short-term loans", "long-term loans", "notes payable", "medium term notes", "borrowings",
+              "medium-term notes")
 
 
 def _balance_general(o: Out, bs):
@@ -339,6 +340,7 @@ def _balance_general(o: Out, bs):
     o.put_row("bs_equity_parent", _find(bs, "Total equity attributable to equity owners of parent entity"))
     o.put_row("bs_equity", _find(bs, "Total equity"))
     o.put_row("bs_cash", _find(bs, "Cash and cash equivalents"))
+    o.put_row("bs_equity_nci", _find(bs, "Non-controlling interests"))
     liab = False
     debt = {"cur": 0.0, "prior": 0.0}
     for r in bs:
@@ -350,6 +352,74 @@ def _balance_general(o: Out, bs):
             debt["cur"] += r["cur"] or 0
             debt["prior"] += r["prior"] or 0
     o.put("bs_debt", debt["cur"], debt["prior"])
+
+
+# ------------------------------------------------------------- multifinance (G2)
+FIN_COST_RE = re.compile(r"^(interest and finance (costs|charges|expenses)|interest (expenses?|and financing charges)|"
+                         r"finance (costs|charges)|financing (costs|charges)|cost of funds|interest expense)")
+FIN_PROV_RE = re.compile(r"(impairment|allowance for|provision for (impairment|losses)|estimated loss|credit loss)")
+FIN_OPEX_RE = re.compile(r"(salar|employee|personnel|general and administrative|depreciation|amortization|"
+                         r"other (operating )?expenses|operating expenses|selling expenses|marketing)")
+
+
+def _is_financing_entity(meta) -> bool:
+    ind = f"{meta.get('industry', '')} {meta.get('subsector', '')}".lower()
+    return meta.get("subsector", "").strip().upper().startswith("G2") or "financing" in ind or "pembiayaan" in ind
+
+
+def _financing(wb, o: Out, isr, bs):
+    """Multifinance: Pendapatan (semua pos pendapatan) - Beban bunga & keuangan - Beban operasional - CKPN = LSP."""
+    pbt_row = _fk(isr, "pbt")
+    if not pbt_row or pbt_row not in isr:
+        return False
+    sums = {k: {"cur": 0.0, "prior": 0.0} for k in ("revenue", "core_cost", "opex", "provision", "other_op_net")}
+    o.diag = {"buckets": {}, "skipped": []}
+    for r in isr[:isr.index(pbt_row)]:
+        en = r["en"].lower()
+        if en.startswith(("total ", "subtotal", "jumlah", "profit", "income before", "net ")) and "income from" not in en:
+            o.diag["skipped"].append(r["en"])
+            continue
+        if FIN_COST_RE.search(en):
+            bucket, sign = "core_cost", "abs"
+        elif FIN_PROV_RE.search(en) and "recovery of written" not in en:
+            bucket, sign = "provision", "exp"
+        elif FIN_OPEX_RE.search(en) or (("expense" in en or "cost" in en) and "income" not in en):
+            bucket, sign = "opex", "abs"
+        elif any(w in en for w in ("income", "revenue", "gain", "recovery")):
+            bucket, sign = "revenue", "raw"
+        else:
+            bucket, sign = "other_op_net", "raw"
+        for side in ("cur", "prior"):
+            v = r[side]
+            if v is None:
+                continue
+            if sign == "abs":
+                val = abs(v)
+            elif sign == "exp":                    # pemulihan CKPN mengurangi beban
+                val = -abs(v) if en.startswith(("reversal", "recovery")) else abs(v)
+            else:
+                val = v
+            sums[bucket][side] += val
+            if bucket == "revenue":
+                getattr(o, side)[f"rev_comp::{r['id'] or r['en']}"] = val * o.f
+            elif bucket == "opex":
+                getattr(o, side)[f"opex_comp::{r['id'] or r['en']}"] = val * o.f
+            if side == "cur":
+                o.diag["buckets"].setdefault(bucket, []).append((r["en"], val * o.f))
+    if not sums["revenue"]["cur"]:
+        return False
+    for k, v in sums.items():
+        o.put(k, v["cur"], v["prior"])
+    _common_bottom(o, isr)
+    for side in ("cur", "prior"):
+        d = getattr(o, side)
+        d["fin_cost"] = d.get("core_cost", 0)
+        d["net_revenue"] = d.get("revenue", 0) - d.get("core_cost", 0)
+        d["operating_profit"] = d["net_revenue"] - d.get("opex", 0) - d.get("provision", 0) + d.get("other_op_net", 0)
+        if "pbt" in d:
+            d["non_operating"] = d["pbt"] - d["operating_profit"]
+    _balance_general(o, bs)
+    return True
 
 
 # ------------------------------------------------------------------- bank
@@ -538,8 +608,12 @@ def parse(path) -> dict:
                     if r[side] is not None:
                         tot[side] = (tot[side] or 0) + r[side]
         o.put(key, tot["cur"], tot["prior"])
+    o.put_row("cf_fx", _find(cf, "Effect of exchange rate changes on cash and cash equivalents",
+                             "Effects of exchange rate changes on cash and cash equivalents"))
     if _is_bank_entity(meta, bs) and _bank(wb, o, isr, bs):
         template = "bank_sharia" if is_sharia else "bank"
+    elif _is_financing_entity(meta) and _financing(wb, o, isr, bs):
+        template = "financing"
     elif _general(wb, o, isr, bs):
         template = "general"
     else:

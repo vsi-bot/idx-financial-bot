@@ -96,6 +96,10 @@ class LocalStorage(Storage):
         f = self.upload(local_xlsx, folder_id, name + ".xlsx")
         return "file://" + str(f["id"])
 
+    def read_sheet(self, folder_id, name) -> dict | None:
+        p = Path(folder_id) / (name + ".xlsx")
+        return _xlsx_tabs(p) if p.exists() else None
+
 
 # ============================================================ Google Drive
 FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -213,6 +217,21 @@ class DriveStorage(Storage):
     def folder_link(self, folder_id) -> str:
         return f"https://drive.google.com/drive/folders/{folder_id}"
 
+    def read_sheet(self, folder_id, name) -> dict | None:
+        import tempfile
+        GS = "application/vnd.google-apps.spreadsheet"
+        q = f"'{folder_id}' in parents and name = '{self._esc(name)}' and mimeType = '{GS}' and trashed = false"
+        hit = self._exec(self.svc.files().list(q=q, fields="files(id)", supportsAllDrives=True,
+                                               includeItemsFromAllDrives=True)).get("files", [])
+        if not hit:
+            return None
+        data = self._exec(self.svc.files().export(
+            fileId=hit[0]["id"], mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        tmp = Path(tempfile.mkdtemp()) / "sheet.xlsx"
+        tmp.write_bytes(data)
+        return {"_id": hit[0]["id"], "_url": f"https://docs.google.com/spreadsheets/d/{hit[0]['id']}/edit",
+                **_xlsx_tabs(tmp)}
+
     def publish_sheet(self, local_xlsx, folder_id, name, public: bool = True) -> str:
         """Ubah .xlsx menjadi Google Sheet (rumus tetap hidup), bagikan 'siapa saja dengan link: lihat',
         unduh/salin/cetak dimatikan untuk pelihat. Nama sama = isi ditimpa, link tetap."""
@@ -306,6 +325,17 @@ class BridgeStorage(Storage):
 
     def folder_link(self, folder_id) -> str:
         return f"https://drive.google.com/drive/folders/{folder_id}"
+
+    def read_sheet(self, folder_id, name) -> dict | None:
+        """Isi Google Sheet per tab (teks tampilan). None = sheet belum ada. Error = jembatan lama (belum ada aksinya)."""
+        return self._call("read_sheet", folder_id=folder_id, name=name)
+
+
+def _xlsx_tabs(path) -> dict:
+    from openpyxl import load_workbook
+    wb = load_workbook(path, data_only=True)
+    return {ws.title: [["" if v is None else str(v) for v in row] for row in ws.iter_rows(values_only=True)]
+            for ws in wb.worksheets}
 
 
 _storage = None

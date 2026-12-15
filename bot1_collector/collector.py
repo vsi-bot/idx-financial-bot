@@ -117,6 +117,15 @@ def process_inbox(st, state, wl) -> set[str]:
                                 "fix": f"unggah FinancialStatement-{p.year}-...-{tk}.xlsx ke Inbox"})
     notify.record(waiting)
     notify.resolve(excel_in)
+    try:                                  # Excel yang datang dari scraper IDX juga menutup entri "Excel belum diunggah"
+        from core.periods import Period
+
+        def has_excel(tk, label):
+            pf = st.folder(period_path(tk, Period.parse_label(label)))
+            return any(x["name"].lower().endswith(".xlsx") for x in st.list(pf))
+        notify.sweep_excel(has_excel)
+    except Exception as e:  # pragma: no cover
+        log.warning("sapu notifikasi Excel gagal: %s", e)
     return changed
 
 

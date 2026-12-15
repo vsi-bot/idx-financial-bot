@@ -24,6 +24,9 @@ def sup(n: int) -> str:
 BRIDGE_GENERAL = [("gross_profit", "laba kotor", 1, "inc"), ("opex", "beban usaha", -1, "cost"),
                   ("non_operating", "pos non-operasional", 1, "inc"), ("tax", "beban pajak", -1, "cost"),
                   ("np_nci", "bagian kepentingan nonpengendali", -1, "cost")]
+BRIDGE_FIN = [("revenue", "pendapatan", 1, "inc"), ("core_cost", "beban bunga dan keuangan", -1, "cost"),
+              ("opex", "beban operasional", -1, "cost"), ("provision", "beban CKPN", -1, "cost"),
+              ("tax", "beban pajak", -1, "cost"), ("np_nci", "bagian kepentingan nonpengendali", -1, "cost")]
 BRIDGE_BANK = [("nii", None, 1, "inc"), ("noncore_income", "pendapatan operasional lain", 1, "inc"),
                ("opex", "beban operasional", -1, "cost"), ("provision", "beban pencadangan", -1, "cost"),
                ("tax", "beban pajak", -1, "cost")]
@@ -104,7 +107,7 @@ class V8(V7):
     def bridge(self, gi=0):
         i0, i1 = (0, 1) if gi == 0 else (3, 4)
         items = []
-        for key, label, sign, kind in (BRIDGE_BANK if self.bank else BRIDGE_GENERAL):
+        for key, label, sign, kind in (BRIDGE_BANK if self.bank else BRIDGE_FIN if self.fin else BRIDGE_GENERAL):
             a, b = self.v(key, i0), self.v(key, i1)
             if a is None or b is None:
                 continue
@@ -119,7 +122,7 @@ class V8(V7):
         if it["kind"] == "inc" and lead:
             return f"{it['label']} {'bertambah' if imp > 0 else 'berkurang'} {F.money(abs(imp), how='delta')}"
         if key == "provision" and imp > 0:
-            return f"beban pencadangan yang lebih rendah {F.money(abs(imp), how='delta')}"
+            return f"{it['label']} yang lebih rendah {F.money(abs(imp), how='delta')}"
         if key == "np_nci":
             return f"bagian kepentingan nonpengendali yang {'lebih kecil' if imp > 0 else 'lebih besar'}"
         g = self.g(key, it["gi"])
@@ -169,7 +172,8 @@ class V8(V7):
     def p_revenue(self):
         r_tot = (self.v("revenue", 1) or 0) - (self.v("revenue", 0) or 0)
         s = self.line("Pendapatan", "revenue", per=self.L)
-        comps = [r for r in self.vrows("rev_seg") if self.name(r) != "pos lain-lain" and r["vals"][1] is not None]
+        comps = [r for r in self.vrows("rev_comp" if self.fin else "rev_seg") if self.name(r) != "pos lain-lain"
+                 and r["vals"][1] is not None]
         delta = lambda r: (r["vals"][1] or 0) - (r["vals"][0] or 0)
         same = sorted([r for r in comps if delta(r) * r_tot > 0], key=lambda r: -abs(delta(r)))
         opp = sorted([r for r in comps if delta(r) * r_tot < 0 and abs(delta(r)) >= 0.1 * abs(r_tot)],
@@ -211,6 +215,25 @@ class V8(V7):
             s += (f", karena beban usaha naik lebih cepat ({F.pct(go, signed=True)}) daripada pendapatan"
                   if go > gr else f", karena beban usaha naik lebih lambat ({F.pct(go, signed=True)}) daripada pendapatan")
         why = self.doc_why("biaya", "margin", "operasional")
+        return s + (f". {why[:1].upper() + why[1:]}" if why else "") + "."
+
+    def p_fin_cost(self):
+        """Multifinance: biaya dana, beban operasional (CIR) dan CKPN dalam satu poin."""
+        F = self.F
+        s = _say(lambda: self.line("Beban bunga dan keuangan", "core_cost"))
+        if not s:
+            return None
+        op = _say(lambda: self.line("beban operasional", "opex"))
+        if op:
+            s += f"; {op}"
+        a, b = self.v("r_cir", 0), self.v("r_cir")
+        if a is not None and b is not None and abs(dbps(a, b)) >= 0.005:
+            s += (f", sementara rasio biaya terhadap pendapatan bersih (CIR) {'membaik' if b < a else 'memburuk'} "
+                  f"menjadi {F.level(b, ('r_cir', 1))} ({F.bps(dbps(a, b))})")
+        pv = _say(lambda: self.line("beban CKPN", "provision"))
+        if pv:
+            s += f". Selain itu, {pv}"
+        why = self.doc_why("biaya_dana", "kualitas_aset", "biaya")
         return s + (f". {why[:1].upper() + why[1:]}" if why else "") + "."
 
     def p_cash(self):
@@ -265,7 +288,7 @@ class V8(V7):
         if not self.bank:
             rv = self.g("revenue", 1)
             if rv is not None and abs(rv) >= 0.03:
-                comps = [r for r in self.vrows("rev_seg") if isinstance(r["growth"][1], float)
+                comps = [r for r in self.vrows("rev_comp" if self.fin else "rev_seg") if isinstance(r["growth"][1], float)
                          and (r["growth"][1] > 0) == (rv > 0) and self.name(r) != "pos lain-lain"]
                 comps.sort(key=lambda r: -abs((r["vals"][3] or 0) - (r["vals"][2] or 0)))
                 part = _say(lambda: self.line("Pendapatan", "revenue", gi=1, i=4, suffix="QoQ"))
@@ -372,7 +395,9 @@ class V8(V7):
             pts = [other, _say(self.p_bank_nii), _say(self.p_bank_cost), _say(self.p_profit),
                    _say(self.p_quarter), _say(self.p_bank_loans)]
         else:
-            pts = [_say(self.p_revenue), _say(self.p_margin), _say(self.p_operating), _say(self.p_profit),
+            pts = [_say(self.p_revenue), _say(self.p_fin_cost), _say(self.p_profit), _say(self.p_quarter),
+                   _say(self.p_balance), _say(self.p_cash), _say(self.p_business)] if self.fin else \
+                  [_say(self.p_revenue), _say(self.p_margin), _say(self.p_operating), _say(self.p_profit),
                    _say(self.p_quarter), _say(self.p_balance), _say(self.p_cash), _say(self.p_business)]
         pts = [p for p in pts if p][:6]
         tgt = self.doc_why("target")                 # target perusahaan dari dokumen pendukung

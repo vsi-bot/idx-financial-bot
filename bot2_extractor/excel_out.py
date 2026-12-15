@@ -138,6 +138,16 @@ def write_period_sheet(wb: Workbook, title: str, table: dict, company: str, tick
             r += 1 if kind == "section" and r > 2 else 0
             c = ws.cell(row=r, column=1, value=row.get("label_en", row["label"]))
             c.font = Font(name=F, bold=True, size=10, italic=kind == "subsection", color=SECTION)
+            if kind == "section" and row["label"].startswith("Balance Sheet"):
+                # neraca = posisi akhir periode: judul kolom pakai bulan, bukan label periode laba rugi
+                from bot2_extractor.view import _mlabel
+                P = table["period"]
+                py, pv = _mlabel(P.same_last_year()), _mlabel(P.prev())
+                for j, h in enumerate([py, _mlabel(P), "YoY", py, pv, _mlabel(P), "QoQ", "YoY"], start=2):
+                    hc = ws.cell(row=r, column=j, value=h)
+                    hc.font = Font(name=F, bold=True, size=9, color="FFFFFF")
+                    hc.fill = PatternFill("solid", fgColor=GOLD if j in growth_cols else NAVY)
+                    hc.alignment = Alignment(horizontal="center")
             r += 1
             continue
         label = ("     " if kind == "comp" else "  ") + row.get("label_en", row["label"])

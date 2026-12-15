@@ -119,7 +119,7 @@ def check(paragraphs: list[str], facts: Facts) -> list[str]:
         bad.append("narasi memuat n.m.")
     if re.search(r"\bsearah\b", text, re.I):
         bad.append("istilah 'searah' dilarang")
-    if facts.t.get("template", "").startswith("bank") and re.search(r"laba kotor|\bGPM\b|beban pokok", text, re.I):
+    if facts.t.get("template", "").startswith(("bank", "financing")) and re.search(r"laba kotor|\bGPM\b|beban pokok", text, re.I):
         bad.append("istilah nonbank di narasi bank")
     return sorted(set(bad))
 

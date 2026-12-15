@@ -18,6 +18,13 @@ def enabled_for(ticker: str) -> bool:
     import os
     if os.getenv("TANPA_CLAUDE", "").strip() in ("1", "true"):   # run manual: kirim narasi otomatis langsung
         return False
+    try:                                         # Google Sheet "Pengaturan Bot" (kolom Narasi) bila ada
+        from core.sysfiles import narration_mode
+        mode = narration_mode(ticker)
+        if mode:
+            return mode == "Antrean Claude"
+    except Exception:
+        pass
     raw = CM.get("tickers") or []
     if isinstance(raw, str):                     # mis. "tickers: ALL" atau "tickers: BBCA, BBRI"
         raw = [x for x in raw.replace(";", ",").split(",")]
@@ -444,7 +451,7 @@ def check_answer(title, paras, cat_block, allowed: set[str], template: str) -> l
         bad.append("angka periode pembanding di dalam kurung (dilarang)")
     if re.search(r"\bsearah\b", text, re.I) or "n.m." in text:
         bad.append("kata terlarang (searah / n.m.)")
-    if template.startswith("bank") and re.search(r"laba kotor|\bGPM\b|beban pokok", text, re.I):
+    if template.startswith(("bank", "financing")) and re.search(r"laba kotor|\bGPM\b|beban pokok", text, re.I):
         bad.append("istilah nonbank di narasi bank")
     if cat_block:
         items = [l for l in cat_block.splitlines() if l.strip().startswith("-")]
@@ -593,7 +600,7 @@ def repair_answer(title, paras, cats, allowed: set[str], template: str, fallback
         title = fallback_title
         notes.append("judul kosong diganti judul bot")
     out = []
-    bank_bad = re.compile(r"laba kotor|\bGPM\b|beban pokok", re.I) if template.startswith("bank") else None
+    bank_bad = re.compile(r"laba kotor|\bGPM\b|beban pokok", re.I) if template.startswith(("bank", "financing")) else None
     for p in paras:
         p = fix_text(p)
         lines = p.split("\n")

@@ -20,8 +20,8 @@ H.update(_cfg.SETTINGS.get("highlight", {}) or {})
 
 EXP_MAIN = {"cogs", "opex", "selling_exp", "ga_exp", "fin_cost", "tax", "provision", "core_cost"}
 EXP_COMP = ("cogs_comp", "opex_comp", "core_cost_comp")
-DRIVER_COMP = ("rev_seg", "core_inc_comp")
-NEVER_HL = {"revenue", "gross_profit", "operating_profit", "pbt", "net_profit", "nii", "ppop", "core_income",
+DRIVER_COMP = ("rev_seg", "core_inc_comp", "rev_comp")
+NEVER_HL = {"net_revenue", "revenue", "gross_profit", "operating_profit", "pbt", "net_profit", "nii", "ppop", "core_income",
             "noncore_income", "np_cont", "np_total", "net_profit_core", "np_disc"}
 RATIOS = {"general": [("Gross Margin", "r_gross_profit", 1), ("Operating Margin", "r_operating_profit", 1),
                       ("Net Margin", "r_net_profit", 1), ("Effective Tax Rate", "r_etr", -1),

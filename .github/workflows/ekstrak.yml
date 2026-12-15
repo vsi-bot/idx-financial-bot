@@ -1,6 +1,6 @@
 name: Ekstrak dokumen pendukung
 
-# Annual report, paparan publik, presentasi -> fakta terverifikasi (Gemini, satu permintaan per dokumen).
+# Annual report, paparan publik, presentasi -> fakta terverifikasi (Gemini, satu permintaan per dokumen, 3 bersamaan).
 # Dipicu Apps Script (InboxWatcher.gs) tiap 5 menit, 24 jam, bila ada dokumen di antrean dan kuota sudah tersedia.
 on:
   repository_dispatch:
@@ -10,7 +10,11 @@ on:
       max:
         description: "Maksimal dokumen per putaran"
         required: false
-        default: "10"
+        default: "30"
+      paksa:
+        description: "Kode emiten (pisah koma) yang dokumen 'dilewati'-nya (mis. annual report lama) tetap diekstrak"
+        required: false
+        default: ""
 
 concurrency:
   group: ekstrak-dokumen
@@ -35,4 +39,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python main.py ekstrak --max "${{ inputs.max || '10' }}"
+      - run: python main.py ekstrak --max "$MAKS" --paksa "$PAKSA"
+        env:
+          MAKS: ${{ inputs.max || '30' }}
+          PAKSA: ${{ inputs.paksa }}

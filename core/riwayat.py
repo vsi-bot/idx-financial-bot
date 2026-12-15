@@ -37,7 +37,8 @@ def collect(st, state: dict, wl: dict) -> tuple[list[dict], list[dict], list[str
     years = int((cfg.SETTINGS.get("idx_scraper", {}).get("backfill") or {}).get("years", 5))
     y0 = today.year - years
     periods = all_periods_until(y0, today)
-    ar_years = list(range(y0, today.year))
+    from core.aturan_dokumen import min_fy
+    ar_years = list(range(min_fy(today), today.year))        # annual report: 2 tahun buku terakhir (aturan bergeser)
     cols = ["kode"] + [p.label for p in periods] + [f"AR{y}" for y in ar_years] + ["dokumen_pendukung"]
     have = state.get("have", {})
     rows, docs_rows, keys = [], [], []

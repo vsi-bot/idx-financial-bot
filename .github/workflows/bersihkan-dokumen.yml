@@ -1,0 +1,44 @@
+name: Bersihkan dokumen lama (ke _Dibuang)
+
+# Manual. Mode "cek" hanya menampilkan daftar; "pindahkan" + konfirmasi YA memindahkan dokumen pendukung di luar aturan
+# tahun ke folder _Dibuang/KODE/ di Drive (tidak dihapus). Laporan keuangan tidak disentuh.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "cek = lihat daftar saja; pindahkan = pindahkan ke _Dibuang"
+        type: choice
+        options: [cek, pindahkan]
+        default: cek
+      konfirmasi:
+        description: "Untuk mode pindahkan: ketik YA"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bersihkan-dokumen
+  cancel-in-progress: false
+
+jobs:
+  bersihkan:
+    if: ${{ inputs.mode == 'cek' || inputs.konfirmasi == 'YA' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683   # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: pip install -q -r requirements.txt
+      - run: python tools/bersihkan_dokumen.py "${{ inputs.mode }}"

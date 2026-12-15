@@ -50,6 +50,20 @@ di Drive klik kanan file `_Sistem/watchlist.csv` lama › **File information ›
 (jangan unggah sebagai file baru, agar tidak ada dua file bernama sama). Emiten di luar watchlist bot: laporan
 keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/_Tidak Dikenali`.
 
+## Aturan tahun dokumen (bergeser otomatis tiap tahun)
+| Jenis | Patokan | Diambil (Des 2026) | Mulai 2027 |
+|---|---|---|---|
+| Laporan keuangan (Excel, PDF lengkap, opini auditor) | periode | 5 tahun (1Q21 …) | 5 tahun (1Q22 …) |
+| Annual report | tahun buku | FY2024 & FY2025 | FY2025 & FY2026 |
+| Pubex | tahun buku | 2024 & 2025 | 2025 & 2026 |
+| Presentasi & siaran pers | tahun terbit | 2025 & 2026 | 2026 & 2027 |
+
+Tahun buku pubex diambil dari judul bila tertulis ("tahun buku 2024"); selain itu tahun terbit − 1. Nama file pubex/annual
+report dari bookmarklet memuat penanda `TB2024`. Aturan yang sama dipakai bot (`core/aturan_dokumen.py`): dokumen di luar
+aturan yang masuk Inbox dipindah ke `_Dibuang/KODE/`. File lama di Drive dibersihkan lewat workflow manual
+**Bersihkan dokumen lama (ke _Dibuang)**: jalankan dulu mode `cek` (daftar saja), lalu `pindahkan` + ketik `YA`.
+Tidak ada yang dihapus; isi `_Dibuang` bisa dicek lalu dihapus manual.
+
 ## Riwayat Dokumen & sinkron (agar tidak dobel)
 - Bot 1 membuat spreadsheet privat **`_Sistem/Riwayat Dokumen`** dari isi Drive (diperbarui otomatis, paling lambat
   tiap 6 jam; ±30 menit setelah ada file baru):

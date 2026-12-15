@@ -153,6 +153,11 @@ def route_support(st, wl: dict) -> list[str]:
         md5s = {c.get("md5") for c in known if c.get("md5")}
         for f, parent, _, kind in group:
             try:
+                from core.aturan_dokumen import keep
+                if keep(f["name"], kind) is False:            # di luar aturan tahun (mis. annual report FY2023)
+                    st.move(f["id"], st.folder(f"_Dibuang/{tk}"), parent)
+                    moved.append(f"{tk}: {f['name']} (di luar aturan tahun -> _Dibuang)")
+                    continue
                 if f["name"] in names or (f.get("md5") and f["md5"] in md5s):
                     # sudah ada (nama sama, atau isi sama walau nama beda): jangan dobel
                     dup_dir = dup_dir or st.folder(f"{F['inbox']}/_Duplikat")

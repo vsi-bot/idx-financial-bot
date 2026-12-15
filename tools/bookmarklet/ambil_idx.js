@@ -11,7 +11,7 @@
  * Dibangun menjadi bookmark oleh tools/bookmarklet/build.py (watchlist disisipkan di __WATCHLIST__).
  */
 (async () => {
-  const WL = "__WATCHLIST__".split(" ").filter(Boolean);
+  const DEFAULT_WL = "__WATCHLIST__".split(" ").filter(Boolean);
   const BACKFILL_YEARS = 5, NEW_DAYS = 3, MAX_FILES = 50, MAX_CALLS = 60, ARCHIVE_DAYS = 180;
   const KINDS = [
     ["annual_report", /laporan tahunan|annual report/i, "Annual Report"],
@@ -32,6 +32,10 @@
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } };
   const db = Object.assign({ files: {}, tasks: {} }, load());
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { log("⚠️ Catatan tidak tersimpan: " + e.message); } };
+  // daftar emiten: bisa diganti dari panel (tempel kolom kode saham dari Excel); disimpan di browser ini
+  let WL = Array.isArray(db.wl) && db.wl.length ? db.wl : DEFAULT_WL;
+  const HEADERS = ["KODE", "CODE", "NAMA", "NAME", "EFEK", "LIST", "DATA"];   // judul kolom Excel, bukan kode saham
+  const parseCodes = text => [...new Set(String(text).toUpperCase().split(/[^A-Z0-9]+/).filter(t => /^[A-Z]{4}$/.test(t) && !HEADERS.includes(t)))];
 
   // ------------------------------------------------------------------ tampilan
   const box = document.createElement("div");
@@ -44,7 +48,13 @@
     '<b>Ambil Dokumen IDX</b><span id="vsi-x" style="cursor:pointer">✕</span></div>' +
     '<div style="padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap">' +
     '<button id="vsi-new">Ambil dokumen baru</button><button id="vsi-back">Isi mundur (' + MAX_FILES + ' file)</button>' +
-    '<button id="vsi-stat">Status</button></div>' +
+    '<button id="vsi-stat">Status</button><button id="vsi-wl">Daftar emiten</button></div>' +
+    '<div id="vsi-ed" style="display:none;padding:0 10px 8px">' +
+    '<div style="font-size:12px;margin-bottom:4px">Tempel <b>kolom kode saham</b> dari Excel (satu kode per baris; ' +
+    'jangan ikut kolom nama perusahaan). Kode 4 huruf saja yang dipakai.</div>' +
+    '<textarea id="vsi-ta" rows="8" style="width:100%;box-sizing:border-box;font:12px monospace"></textarea>' +
+    '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button id="vsi-save">Simpan</button>' +
+    '<button id="vsi-def">Kembalikan ke bawaan</button><button id="vsi-cancel">Batal</button></div></div>' +
     '<div id="vsi-log" style="padding:0 10px 10px;overflow:auto;white-space:pre-wrap;font-size:12px"></div>';
   document.body.appendChild(box);
   box.querySelectorAll("button").forEach(b => b.style.cssText = "padding:5px 9px;border:1px solid #c00000;background:#fff;color:#c00000;border-radius:5px;cursor:pointer");
@@ -270,13 +280,30 @@
     busy = false;
   }
 
+  const ed = box.querySelector("#vsi-ed"), ta = box.querySelector("#vsi-ta");
+  box.querySelector("#vsi-wl").onclick = () => {
+    if (busy) return log("Tunggu proses selesai dulu.");
+    ta.value = WL.join("\n"); ed.style.display = "block";
+  };
+  box.querySelector("#vsi-cancel").onclick = () => { ed.style.display = "none"; };
+  box.querySelector("#vsi-save").onclick = () => {
+    const codes = parseCodes(ta.value);
+    if (!codes.length) return log("⚠️ Tidak ada kode saham 4 huruf yang terbaca. Salin kolom kode saham saja dari Excel.");
+    if (codes.length > 300 && !confirm(codes.length + " emiten: klik pertama bisa makan beberapa menit. Lanjut?")) return;
+    WL = codes; db.wl = codes; save(); ed.style.display = "none";
+    log("✅ Daftar emiten disimpan: " + codes.length + " emiten (" + codes.slice(0, 12).join(", ") + (codes.length > 12 ? ", ..." : "") + ").");
+  };
+  box.querySelector("#vsi-def").onclick = () => {
+    WL = DEFAULT_WL; delete db.wl; save(); ta.value = WL.join("\n");
+    log("Daftar emiten kembali ke bawaan (" + WL.length + " emiten).");
+  };
   box.querySelector("#vsi-new").onclick = () => run(modeNew);
   box.querySelector("#vsi-back").onclick = () => run(modeBackfill);
   box.querySelector("#vsi-stat").onclick = () => {
     const t = Object.keys(db.tasks);
     log("Status: " + Object.keys(db.files).length + " file pernah diunduh di browser ini; " +
         t.filter(k => k.startsWith("fs|")).length + " laporan keuangan, " + t.filter(k => !k.startsWith("fs|")).length +
-        " tugas dokumen lain tercatat selesai. Watchlist: " + WL.length + " emiten.");
+        " tugas dokumen lain tercatat selesai. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ".");
   };
-  log("Siap. Watchlist " + WL.length + " emiten. Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
+  log("Siap. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ". Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
 })();

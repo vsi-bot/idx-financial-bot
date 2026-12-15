@@ -1,0 +1,282 @@
+/* Bookmarklet "Ambil Dokumen IDX" (Victoria Sekuritas).
+ *
+ * Dijalankan oleh ANDA di browser Anda sendiri, di halaman www.idx.co.id (lolos Cloudflare karena Anda yang membuka).
+ * - "Ambil dokumen baru": pengumuman 3 hari terakhir (annual report, pubex, presentasi, siaran pers) +
+ *   laporan keuangan 2 periode terakhir untuk emiten watchlist.
+ * - "Isi mundur": dokumen 5 tahun ke belakang, dari yang terbaru, maks. 50 file per klik.
+ * File diunduh ke folder Download dengan nama yang dikenali Bot 1; seret ke Google Drive > Inbox.
+ *
+ * Keamanan: hanya mengambil dari idx.co.id, tidak menyimpan/mengirim kunci atau data pribadi, tidak mengirim apa pun
+ * ke server lain. Catatan file yang sudah diambil disimpan di browser ini (localStorage idx.co.id).
+ * Dibangun menjadi bookmark oleh tools/bookmarklet/build.py (watchlist disisipkan di __WATCHLIST__).
+ */
+(async () => {
+  const WL = "__WATCHLIST__".split(" ").filter(Boolean);
+  const BACKFILL_YEARS = 5, NEW_DAYS = 3, MAX_FILES = 50, MAX_CALLS = 60, ARCHIVE_DAYS = 180;
+  const KINDS = [
+    ["annual_report", /laporan tahunan|annual report/i, "Annual Report"],
+    ["pubex", /public expose|paparan publik|pubex/i, "Public Expose"],
+    ["presentasi", /presentasi|presentation|investor (update|day|meeting|summit)|analyst (meeting|briefing)|earnings call|company update/i, "Presentation"],
+    ["siaran_pers", /siaran pers|press release/i, "Press Release"],
+  ];
+  const SKIP = /rencana|pemberitahuan rencana|jadwal|undangan|ralat jadwal/i;
+  const STORE = "vsiIdxBookmarklet_v1";
+
+  if (!/(^|\.)idx\.co\.id$/.test(location.hostname)) {
+    alert("Buka https://www.idx.co.id dulu, lalu klik bookmark ini lagi.");
+    return;
+  }
+  if (document.getElementById("vsi-idx")) return;
+
+  // ------------------------------------------------------------------ catatan (di browser ini saja)
+  const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } };
+  const db = Object.assign({ files: {}, tasks: {} }, load());
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { log("⚠️ Catatan tidak tersimpan: " + e.message); } };
+
+  // ------------------------------------------------------------------ tampilan
+  const box = document.createElement("div");
+  box.id = "vsi-idx";
+  box.style.cssText = "position:fixed;top:12px;right:12px;z-index:2147483647;width:380px;max-height:80vh;display:flex;" +
+    "flex-direction:column;background:#fff;color:#111;border:1px solid #c00000;border-radius:8px;" +
+    "box-shadow:0 6px 24px rgba(0,0,0,.25);font:13px/1.45 system-ui,sans-serif";
+  box.innerHTML =
+    '<div style="background:#c00000;color:#fff;padding:8px 10px;border-radius:7px 7px 0 0;display:flex;justify-content:space-between">' +
+    '<b>Ambil Dokumen IDX</b><span id="vsi-x" style="cursor:pointer">✕</span></div>' +
+    '<div style="padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap">' +
+    '<button id="vsi-new">Ambil dokumen baru</button><button id="vsi-back">Isi mundur (' + MAX_FILES + ' file)</button>' +
+    '<button id="vsi-stat">Status</button></div>' +
+    '<div id="vsi-log" style="padding:0 10px 10px;overflow:auto;white-space:pre-wrap;font-size:12px"></div>';
+  document.body.appendChild(box);
+  box.querySelectorAll("button").forEach(b => b.style.cssText = "padding:5px 9px;border:1px solid #c00000;background:#fff;color:#c00000;border-radius:5px;cursor:pointer");
+  const logEl = box.querySelector("#vsi-log");
+  function log(t) { logEl.textContent += t + "\n"; logEl.scrollTop = logEl.scrollHeight; }
+  let busy = false;
+  box.querySelector("#vsi-x").onclick = () => { if (!busy || confirm("Hentikan?")) { busy = false; box.remove(); } };
+
+  // ------------------------------------------------------------------ bantuan
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const g = (o, ...names) => {
+    if (!o || typeof o !== "object") return undefined;
+    const low = {}; for (const k in o) low[k.toLowerCase()] = o[k];
+    for (const n of names) { const v = low[n.toLowerCase()]; if (v !== undefined && v !== null && v !== "") return v; }
+  };
+  const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, "");
+  const safeName = (s, ext) => {
+    let stem = decodeURIComponent(String(s || "").replace(/\\/g, "/").split("/").pop().split("?")[0] || "");
+    stem = stem.replace(/\.(pdf|xlsx)$/i, "").replace(/[^A-Za-z0-9 ._()\-]+/g, "_").replace(/^[ ._]+|[ ._]+$/g, "") || "dokumen";
+    return stem.slice(0, 140) + "." + ext;
+  };
+  const extOf = s => { const m = String(s || "").split("?")[0].match(/\.(pdf|xlsx)$/i); return m ? m[1].toLowerCase() : null; };
+  function idxUrl(u) {
+    const url = new URL(String(u).replace(/\\/g, "/"), location.origin);
+    if (!/(^|\.)idx\.co\.id$/.test(url.hostname)) throw new Error("alamat di luar idx.co.id ditolak");
+    url.protocol = "https:"; url.host = location.host;          // asal yang sama dengan halaman (lolos Cloudflare)
+    return url.href;
+  }
+
+  async function api(path, params) {
+    if (!busy) throw new Error("dihentikan");
+    const r = await fetch(path + "?" + new URLSearchParams(params), { credentials: "include", headers: { Accept: "application/json" } });
+    const t = await r.text();
+    if (r.status !== 200 || t.trim().startsWith("<"))
+      throw new Error("IDX meminta verifikasi (HTTP " + r.status + "). Muat ulang halaman (F5), klik verifikasinya, lalu klik bookmark lagi.");
+    await sleep(400 + Math.random() * 400);                    // jeda sopan
+    return JSON.parse(t);
+  }
+
+  // periode: 1Q (tw1) 2Q (tw2) 3Q (tw3) FY (audit)
+  const CODES = ["tw1", "tw2", "tw3", "audit"], PRE = { tw1: "1Q", tw2: "2Q", tw3: "3Q", audit: "FY" };
+  const END = { tw1: [2, 31], tw2: [5, 30], tw3: [8, 30], audit: [11, 31] };
+  function periodsSince(y0) {
+    const out = [], today = new Date();
+    for (let y = y0; y <= today.getFullYear(); y++)
+      for (const c of CODES) {
+        const e = new Date(y, END[c][0], END[c][1]);
+        if (e < today) out.push({ year: y, code: c, key: y + "-" + c, label: PRE[c] + String(y).slice(2), end: e });
+      }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ pencarian
+  async function financialFiles(tk, p, reportType = "rdf") {
+    const d = await api("/primary/ListedCompany/GetFinancialReport", {
+      indexFrom: 1, pageSize: 12, year: p.year, reportType, EmitenType: "s",
+      periode: reportType === "rdf" ? p.code : "audit", kodeEmiten: tk, SortColumn: "KodeEmiten", SortOrder: "asc" });
+    const res = (g(d, "Results") || []).filter(r => String(g(r, "KodeEmiten") || "").trim().toUpperCase() === tk);
+    return res.length ? (g(res[0], "Attachments") || []) : [];
+  }
+
+  async function announcements(tk, from, to) {
+    const out = [], seen = new Set(), size = 100;
+    for (let page = 0; page < 10; page++) {
+      const d = await api("/primary/ListedCompany/GetAnnouncement", { kodeEmiten: tk, emitenType: "*", indexFrom: page * size,
+        pageSize: size, dateFrom: from, dateTo: to, lang: "id", keyword: "" });
+      const reps = g(d, "Replies") || [];
+      let fresh = 0;
+      for (const rep of reps) {
+        const p = g(rep, "pengumuman") || {};
+        const id = g(p, "Id2", "NoPengumuman") || JSON.stringify(p).slice(0, 120);
+        if (seen.has(id)) continue;
+        seen.add(id); fresh++;
+        const code = String(g(p, "Kode_Emiten") || "").trim().toUpperCase();
+        const title = String(g(p, "JudulPengumuman") || "");
+        if (!WL.includes(code) || SKIP.test(title)) continue;
+        const kind = KINDS.find(k => k[1].test(title));
+        if (!kind) continue;
+        for (const a of g(rep, "attachments") || []) {
+          const url = g(a, "FullSavePath");
+          const orig = g(a, "OriginalFilename", "PDFFilename") || url;
+          if (url && extOf(orig || url) === "pdf")
+            out.push({ url, tk: code, kind: kind[0], label: kind[2], orig, published: g(p, "TglPengumuman") || "" });
+        }
+      }
+      if (reps.length < size || !fresh || seen.size >= (g(d, "ResultCount") || 0)) break;
+    }
+    return out;
+  }
+
+  function fsItems(tk, p, atts) {
+    const xlsx = atts.filter(a => /\.xlsx$/i.test(a.File_Name || "") && /financialstatement/i.test(a.File_Name || ""));
+    const pdfs = atts.filter(a => /\.pdf$/i.test(a.File_Name || "")).sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0));
+    return xlsx.slice(0, 1).concat(pdfs.slice(0, 1)).map(a => {
+      const ext = extOf(a.File_Name);
+      const name = ext === "xlsx" && /FinancialStatement-\d{4}-/i.test(a.File_Name) ? safeName(a.File_Name, ext)
+        : safeName(tk + "_" + p.label + "_" + a.File_Name, ext);
+      return { url: a.File_Path, name, tk, what: "LK " + p.label };
+    });
+  }
+
+  function docName(it, archive) {
+    const day = it.year ? "FY" + it.year : (String(it.published).slice(0, 10).replace(/-/g, "") || ymd(new Date()));
+    return (archive ? "ARSIP " : "") + safeName(it.tk + " " + it.label + " " + day + " - " + it.orig, "pdf");
+  }
+
+  // ------------------------------------------------------------------ unduh
+  let saved = 0, limitNoted = false;
+  async function grab(url, name) {
+    const href = idxUrl(url);
+    if (db.files[href]) return false;
+    const r = await fetch(href, { credentials: "include" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = await r.blob();
+    const head = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
+    const txt = String.fromCharCode(...head);
+    const ext = extOf(name);
+    if (ext === "pdf" && !txt.includes("%PDF-")) throw new Error("bukan PDF asli");
+    if (ext === "xlsx" && !(head[0] === 0x50 && head[1] === 0x4b)) throw new Error("bukan XLSX asli");
+    if (blob.size < 1024) throw new Error("file terlalu kecil");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    db.files[href] = Date.now(); save(); saved++;
+    log("  ⬇ " + name + " (" + Math.round(blob.size / 1024) + " KB)");
+    await sleep(900);
+    return true;
+  }
+
+  async function grabAll(items) {
+    let fail = 0;
+    for (const it of items) {
+      if (!busy) break;
+      if (saved >= MAX_FILES) { if (!limitNoted) log("Batas " + MAX_FILES + " file per klik tercapai; klik lagi untuk melanjutkan."); limitNoted = true; break; }
+      try { await grab(it.url, it.name); } catch (e) { fail++; log("  ✗ " + it.name + ": " + e.message); }
+    }
+    return fail;
+  }
+
+  // ------------------------------------------------------------------ mode
+  async function modeNew() {
+    const today = new Date(), from = new Date(today - NEW_DAYS * 864e5);
+    log("Mencari pengumuman " + NEW_DAYS + " hari terakhir...");
+    const docs = await announcements("", ymd(from), ymd(today));
+    const items = docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }));
+    const ps = periodsSince(today.getFullYear() - 1).slice(-2);
+    log("Mengecek laporan keuangan " + ps.map(p => p.label).join(" & ") + " untuk " + WL.length + " emiten...");
+    let n = 0;
+    for (const p of ps)
+      for (const tk of WL) {
+        if (!busy) return;
+        const key = "fs|" + tk + "|" + p.key;
+        if (db.tasks[key]) continue;
+        const atts = await financialFiles(tk, p);
+        const fs = fsItems(tk, p, atts);
+        if (fs.some(f => /\.xlsx$/.test(f.name))) db.tasks[key] = Date.now();   // sudah ada Excel: tidak dicek lagi
+        items.push(...fs);
+        if (++n % 10 === 0) log("  ... " + n + " pengecekan");
+      }
+    save();
+    const fresh = items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)]; } catch (e) { return false; } });
+    log("Ditemukan " + fresh.length + " file baru.");
+    const fail = await grabAll(fresh);
+    return fail;
+  }
+
+  async function modeBackfill() {
+    const today = new Date(), y0 = today.getFullYear() - BACKFILL_YEARS;
+    const tasks = [];
+    for (const p of periodsSince(y0).slice(0, -2)) for (const tk of WL) tasks.push({ key: "fs|" + tk + "|" + p.key, when: p.end, p, tk, t: "fs" });
+    for (const tk of WL) {
+      for (let y = y0; y < today.getFullYear(); y++) tasks.push({ key: "ar|" + tk + "|" + y, when: new Date(Math.min(new Date(y + 1, 3, 30), today)), y, tk, t: "ar" });
+      for (let y = y0; y <= today.getFullYear(); y++) tasks.push({ key: "ann|" + tk + "|" + y, when: new Date(Math.min(new Date(y, 11, 31), today)), y, tk, t: "ann" });
+    }
+    const todo = tasks.filter(t => !db.tasks[t.key]).sort((a, b) => b.when - a.when || WL.indexOf(a.tk) - WL.indexOf(b.tk));
+    log("Isi mundur " + BACKFILL_YEARS + " tahun: " + (tasks.length - todo.length) + " selesai, " + todo.length + " sisa.");
+    let calls = 0, fail = 0;
+    for (const t of todo) {
+      if (!busy || saved >= MAX_FILES || calls >= MAX_CALLS) break;
+      calls++;
+      try {
+        let items = [];
+        if (t.t === "fs") items = fsItems(t.tk, t.p, await financialFiles(t.tk, t.p));
+        else if (t.t === "ar") {
+          const atts = (await financialFiles(t.tk, { year: t.y }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || ""))
+            .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
+          const latest = t.y === today.getFullYear() - 1;
+          items = atts.map(a => ({ url: a.File_Path, tk: t.tk,
+            name: docName({ tk: t.tk, label: "Annual Report", year: t.y, orig: a.File_Name }, !latest) }));
+        } else {
+          const end = new Date(Math.min(new Date(t.y, 11, 31), today));
+          const docs = await announcements(t.tk, t.y + "0101", ymd(end));
+          items = docs.map(d => {
+            const age = (today - new Date(d.published || today)) / 864e5;
+            return { url: d.url, tk: d.tk, name: docName(d, age > ARCHIVE_DAYS) };
+          });
+        }
+        fail += await grabAll(items);
+        const remaining = items.filter(i => { try { return !db.files[idxUrl(i.url)]; } catch (e) { return false; } }).length;
+        db.att = db.att || {};
+        if (!remaining || saved < MAX_FILES && (db.att[t.key] = (db.att[t.key] || 0) + 1) >= 3)
+          db.tasks[t.key] = Date.now();        // selesai, atau sudah 3x gagal (dilewati agar tidak macet)
+        save();
+      } catch (e) {
+        if (/verifikasi|dihentikan/.test(e.message)) throw e;
+        fail++; log("  ✗ " + t.key + ": " + e.message);
+      }
+    }
+    const left = tasks.filter(t => !db.tasks[t.key]).length;
+    log(left ? "Sisa " + left + " tugas isi mundur. Klik 'Isi mundur' lagi untuk melanjutkan." : "✅ Isi mundur selesai.");
+    return fail;
+  }
+
+  async function run(fn) {
+    if (busy) return;
+    busy = true; saved = 0; limitNoted = false;
+    try {
+      const fail = await fn();
+      log("Selesai: " + saved + " file diunduh" + (fail ? ", " + fail + " gagal" : "") + ".");
+      if (saved) log("➡ Seret file dari folder Download ke Google Drive › Inbox.");
+    } catch (e) { log("⛔ " + e.message); }
+    busy = false;
+  }
+
+  box.querySelector("#vsi-new").onclick = () => run(modeNew);
+  box.querySelector("#vsi-back").onclick = () => run(modeBackfill);
+  box.querySelector("#vsi-stat").onclick = () => {
+    const t = Object.keys(db.tasks);
+    log("Status: " + Object.keys(db.files).length + " file pernah diunduh di browser ini; " +
+        t.filter(k => k.startsWith("fs|")).length + " laporan keuangan, " + t.filter(k => !k.startsWith("fs|")).length +
+        " tugas dokumen lain tercatat selesai. Watchlist: " + WL.length + " emiten.");
+  };
+  log("Siap. Watchlist " + WL.length + " emiten. Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
+})();

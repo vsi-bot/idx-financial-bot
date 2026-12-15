@@ -36,7 +36,9 @@ scraper:
 idx_scraper:
   # Scraper IDX baru (workflow .github/workflows/scraper.yml). Jalan di server GitHub, bukan di laptop.
   # Tahap 1 curl_cffi -> Tahap 2 Camoufox (browser stealth) -> Tahap 3 layanan scraping (cadangan, opsional).
-  enabled: true
+  enabled: false                # 15 Des 2026: IDX memblokir semua server cloud (GitHub/Google/Cloudflare).
+                                # Diganti bookmarklet (tools/bookmarklet). Nyalakan lagi hanya bila ada jalur
+                                # keluar non-cloud (mis. exit node/proxy residensial).
   mode: "tes"                   # "tes" = kirim progres ke Discord tiap putaran (10 menit); "produksi" = hanya file baru + peringatan
   window_start: "07:00"         # jam kerja scraper (WIB)
   window_end: "17:30"

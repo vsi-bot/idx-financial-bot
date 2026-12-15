@@ -7,8 +7,9 @@ name: Scraper IDX (tiap 10 menit)
 # Pengaturan: config/settings.yaml bagian idx_scraper. Panduan: docs/panduan_scraper_idx.md
 
 on:
-  schedule:
-    - cron: "17 * * * *"
+  # Jadwal per jam dimatikan (15 Des 2026): IDX memblokir server cloud. Hanya bisa dijalankan manual.
+  # schedule:
+  #   - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       mode:

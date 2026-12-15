@@ -15,8 +15,9 @@ PDF = b"%PDF-1.7\n" + b"0" * 3000
 st = get_storage()
 inbox = TMP / "drive" / "Inbox"
 inbox.mkdir(parents=True)
-for n in ("ARSIP BBCA Press Release 20230501 - sp23.pdf", "BBCA Public Expose 20261214 - pubex.pdf"):
-    (inbox / n).write_bytes(PDF)
+PUBEX = PDF + b"pubex"
+(inbox / "ARSIP BBCA Press Release 20230501 - sp23.pdf").write_bytes(PDF + b"sp23")
+(inbox / "BBCA Public Expose 20261214 - pubex.pdf").write_bytes(PUBEX)
 wl = {"BBCA": {}}
 docs.route_support(st, wl)
 root = TMP / "drive" / "Emiten" / "BBCA" / docs.SUPPORT_DIR
@@ -25,8 +26,31 @@ assert (root / "BBCA Public Expose 20261214 - pubex.pdf").exists()
 q = docs.load_queue(st)
 names = [d["name"] for d in q["docs"].values()]
 assert names == ["BBCA Public Expose 20261214 - pubex.pdf"], names        # arsip tidak masuk antrean Gemini
-(inbox / "BBCA Public Expose 20261214 - pubex.pdf").write_bytes(PDF)        # diunggah dua kali
+(inbox / "BBCA Public Expose 20261214 - pubex.pdf").write_bytes(PUBEX)      # diunggah dua kali
 docs.route_support(st, wl)
 assert (inbox / "_Duplikat" / "BBCA Public Expose 20261214 - pubex.pdf").exists()
 assert len(docs.load_queue(st)["docs"]) == 1
 print("OK route arsip + duplikat")
+
+# isi sama, nama beda -> _Duplikat
+(inbox / "BBCA Public Expose salinan manual.pdf").write_bytes(PUBEX)
+docs.route_support(st, wl)
+assert (inbox / "_Duplikat" / "BBCA Public Expose salinan manual.pdf").exists()
+print("OK duplikat berdasarkan isi")
+
+# Riwayat Dokumen
+from core import riwayat               # noqa: E402
+from openpyxl import load_workbook     # noqa: E402
+state = {"have": {"BBCA": {"2026-tw3": True, "2025-audit": True}}}
+(root / "BBCA Annual Report FY2024 - AR.pdf").write_bytes(PDF + b"ar")
+url = riwayat.build(st, state, wl, force=True)
+wb = load_workbook(TMP / "drive" / "_Sistem" / "Riwayat Dokumen.xlsx")
+pe = wb["Per Emiten"]
+head = [c.value for c in pe[1]]
+row = {h: c.value for h, c in zip(head, pe[2])}
+assert row["kode"] == "BBCA" and row["3Q26"] == "✓" and row["FY25"] == "✓" and not row["2Q26"], row
+assert row["AR2024"] == "✓" and row["dokumen_pendukung"] == 3, row
+keys = [r[0].value for r in wb["Kunci"].iter_rows(min_row=2)]
+assert "fs|BBCA|2026-tw3" in keys and "ar|BBCA|2024" in keys and "file|BBCA Annual Report FY2024 - AR.pdf" in keys, keys
+assert riwayat.build(st, state, wl) is None                  # baru dibuat: tidak dibuat ulang
+print("OK riwayat dokumen")

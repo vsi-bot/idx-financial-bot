@@ -32,6 +32,31 @@ Firefox: klik kanan bilah bookmark → **Add Bookmark…** → isi Name dan URL 
 Tips: bila laptop memasang **Google Drive for desktop**, atur Chrome (Settings › Downloads › Location) ke folder
 `Inbox` di Google Drive agar langkah 5 tidak perlu.
 
+## Mengubah daftar emiten (dari Excel)
+1. Di Excel, blok **kolom kode saham saja** (boleh ikut judul kolom "Kode"), lalu **Ctrl+C**.
+2. Di panel bookmarklet klik **Daftar emiten** → klik kotak teks → **Ctrl+A** → **Ctrl+V** → **Simpan**.
+3. Panel menampilkan jumlah emiten yang tersimpan. Daftar ini tersimpan di browser ini; **Kembalikan ke bawaan**
+   memakai lagi 50 emiten bawaan.
+
+Agar emiten baru juga **dianalisis** Bot 2/3 (bukan hanya disimpan), tambahkan juga ke `_Sistem/watchlist.csv` di Drive
+(kolom `ticker,nama,sektor,musiman`): siapkan di Excel, **File › Save As › CSV UTF-8**, beri nama `watchlist.csv`, lalu
+di Drive klik kanan file `_Sistem/watchlist.csv` lama › **File information › Manage versions › Upload new version**
+(jangan unggah sebagai file baru, agar tidak ada dua file bernama sama). Emiten di luar watchlist bot: laporan
+keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/_Tidak Dikenali`.
+
+## Riwayat Dokumen & sinkron (agar tidak dobel)
+- Bot 1 membuat spreadsheet privat **`_Sistem/Riwayat Dokumen`** dari isi Drive (diperbarui otomatis, paling lambat
+  tiap 6 jam; ±30 menit setelah ada file baru):
+  - **Per Emiten**: ✓ per periode laporan keuangan (1Q21 …) dan annual report (AR2021 …), plus jumlah dokumen pendukung.
+  - **Dokumen Pendukung**: daftar file per emiten. **Kunci**: kode ringkas untuk bookmarklet.
+- Di bookmarklet klik **Sinkron riwayat** → buka sheet **Per Emiten**, **Ctrl+A**, **Ctrl+C** → tempel → **Simpan**.
+  Semua yang bertanda ✓ tidak akan diunduh lagi. Boleh juga menyalin sheet itu ke Excel, menandai sendiri (isi sel
+  dengan ✓ atau 1 = tidak perlu diambil; kosong, `-` atau `0` = belum ada), lalu tempel dari Excel.
+- Bookmarklet juga mengingat sendiri file yang pernah diunduhnya di browser ini.
+- Laporan keberlanjutan (sustainability report) dan lampirannya **tidak diambil**. Pengumuman gabungan "Laporan
+  Tahunan dan Laporan Keberlanjutan" tetap diambil bagian annual report-nya saja.
+- Bot 1 membuang dokumen pendukung kembar berdasarkan nama **dan isi file** (nama beda, isi sama → `Inbox/_Duplikat`).
+
 ## Yang terjadi di Drive
 - Laporan keuangan → folder periode emiten (sebelum 2025 diarsipkan otomatis oleh Bot 1). File kembar dibuang otomatis.
 - Dokumen pendukung terbaru → `Emiten/KODE/Dokumen Pendukung` dan diekstrak Gemini.
@@ -40,6 +65,6 @@ Tips: bila laptop memasang **Google Drive for desktop**, atur Chrome (Settings �
 
 ## Bila ada masalah
 - **"IDX meminta verifikasi"**: tekan F5, klik kotak verifikasi, lalu klik bookmark lagi.
-- **Watchlist berubah**: minta Claude membangun ulang bookmarklet (`python tools/bookmarklet/build.py`), lalu ganti URL bookmark.
+- **Watchlist berubah**: pakai tombol **Daftar emiten** (tidak perlu memasang ulang bookmark).
 - **Mulai dari nol** (mis. pindah browser): catatan "sudah diunduh" tersimpan per browser; di browser baru semua dianggap
   belum diunduh. Aman: laporan kembar dibuang Bot 1, dokumen pendukung kembar masuk `_Duplikat`.

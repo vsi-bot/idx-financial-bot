@@ -542,7 +542,7 @@ def conclusion(c: Ctx, dr, dm, dn, bridged, bank=False):
 
 # ------------------------------------------------------------------ ringkasan & watch items
 def summary(c: Ctx, top_watch):
-    F, bank = c.F, c.t["template"] != "general"
+    F, bank = c.F, c.t["template"].startswith("bank")
     L = c.L
     b = []
     if not bank:
@@ -595,7 +595,7 @@ def build(table, store, note=None, wl=None):
             pos = len(paras) - 1 if paras and paras[-1].startswith("**Hal yang perlu") else len(paras)
             paras.insert(pos, _register_numbers(c.F, note.strip(), convert=False))
         return title, [_polish(x) for x in paras if x], c.F
-    title, paras = (_general if table["template"] == "general" else _bank)(c)
+    title, paras = (_bank if table["template"].startswith("bank") else _general)(c)
     for a in table.get("anomalies") or []:
         c.watch.append((2, 0, _register_numbers(c.F, a, convert=True)))
     if N.get("style", "lengkap") == "ringkas":
@@ -603,7 +603,7 @@ def build(table, store, note=None, wl=None):
         if note:
             pos = len(paras) - 1 if paras and paras[-1].startswith("**Yang perlu dipantau") else len(paras)
             paras.insert(pos, _register_numbers(c.F, note.strip(), convert=False))
-        title = simple_title(c, table["template"] != "general")
+        title = simple_title(c, table["template"].startswith("bank"))
         return title, [_polish(x) for x in paras if x], c.F
     ranked = sorted(dict(((t, (pr, -mat)) for pr, mat, t in c.watch)).items(), key=lambda x: x[1])
     items, fams = [], set()
@@ -957,7 +957,7 @@ def simple_title(c, bank):
 
 def build_simple(c):
     F, tk, p, L, Lpy = c.F, c.s["ticker"], c.p, c.L, c.Lpy
-    bank = c.t["template"] != "general"
+    bank = c.t["template"].startswith("bank")
     q, qprev = p.q_label, p.prev().q_label
     np_lbl = "Laba bersih (operasi berkelanjutan)" if c.m.get("net_profit_reported") else "Laba bersih"
     dr = direction(c.g("total_op_income" if bank else "revenue"))

@@ -48,7 +48,8 @@ class V7:
     def __init__(self, c, wl=None):
         self.c, self.F, self.m, self.t = c, c.F, c.m, c.t
         self.p = c.p
-        self.bank = self.t["template"] != "general"
+        self.bank = self.t["template"].startswith("bank")
+        self.fin = self.t["template"] == "financing"            # multifinance (G2)
         self.sharia = self.t["template"] == "bank_sharia"
         self.L, self.Lpy = c.L, c.Lpy
         self.q, self.qprev = self.p.q_label, self.p.prev().q_label

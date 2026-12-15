@@ -241,7 +241,7 @@ def build(store: dict, period: Period) -> dict:
 
     def add(label, key=None, vals=None, kind="main", fmt="num", ratio_of=None, parent=None, net=False, always_nm=False):
         vals = vals if vals is not None else c.flow(key)
-        if parent is None and tpl == "general" and fmt == "num" and key not in (None, "revenue") \
+        if parent is None and tpl in ("general", "financing") and fmt == "num" and key not in (None, "revenue") \
                 and not str(key).startswith("bs_") and kind == "main":
             parent = "revenue"
         notes = []
@@ -255,7 +255,7 @@ def build(store: dict, period: Period) -> dict:
         if fmt == "num":
             g = nm_rules(g, vals, parent, net, always_nm, is_expense(key, label))
         if fmt != "num" and fmt == "pct":
-            vals = [None if v is None else round(v, 4) for v in vals]     # bps dari persentase yang ditampilkan
+            vals = [None if v is None else round(v, 6) for v in vals]     # presisi penuh: narasi membulatkan sekali (hindari 45,545% -> 45,55% -> 45,6%)
         if all(v is None for v in vals):
             if key:
                 m[key] = {"vals": vals, "growth": [None] * 3, "label": label}
@@ -398,6 +398,48 @@ def build(store: dict, period: Period) -> dict:
         m["_op_leverage"] = None if not g_op or not g_rev or abs(g_rev) < 0.02 else g_op / g_rev
         rows.append({"label": f"Balance Sheet - {unit}", "kind": "section"})
         add("Net Debt (Cash)", "bs_net_debt", nd, always_nm=True)     # narasi memakai perubahan nominal
+        add("Equity (parent)", "bs_equity_parent", eq)
+
+    elif tpl == "financing":                       # multifinance: struktur pendapatan - biaya dana - beban - CKPN
+        add("Revenue", "revenue")
+        components("rev_comp", "revenue")
+        add("Interest & Finance Costs", "core_cost")
+        add("Operating Expenses", "opex")
+        components("opex_comp", "opex")
+        add("Provision for Impairment", "provision")
+        if any(abs(v or 0) > 0 for v in c.flow("other_op_net")):
+            add("Other Operating Items (net)", "other_op_net", net=True)
+        add("Profit Before Tax", "pbt")
+        add("Tax Expense", "tax")
+        has_disc = any(v for v in c.flow("np_disc") if v)
+        has_nci = any(v for v in c.flow("np_nci") if v)
+        if has_nci:
+            add("Non-controlling Interests", "np_nci")
+        add("Net Profit attributable to parent" if has_nci else "Net Profit", "net_profit")
+        m["_has_nci"] = has_nci
+        for k in ("net_revenue", "operating_profit"):
+            v = c.flow(k)
+            m[k] = {"vals": v, "growth": growths(v), "label": k}
+        rows.append({"label": "Key Ratios (%)", "kind": "section"})
+        rev = m["revenue"]["vals"]
+        add("Cost to Income Ratio (CIR)", "r_cir", ratio_vals(m["opex"]["vals"], m["net_revenue"]["vals"]),
+            kind="ratio", fmt="pct")
+        add("Pre-tax Margin", "r_pbt", ratio_vals(m["pbt"]["vals"], rev), kind="ratio", fmt="pct")
+        add("Net Profit Margin (NPM)", "r_net_profit", ratio_vals(m["net_profit"]["vals"], rev), kind="ratio", fmt="pct")
+        add("Effective Tax Rate", "r_etr", ratio_vals(m["tax"]["vals"], m["pbt"]["vals"]), kind="ratio", fmt="pct",
+            ratio_of=("tax", "pbt"))
+        icr = [None if (a is None or not b) else (a + b) / b for a, b in zip(m["pbt"]["vals"], m["core_cost"]["vals"])]
+        add("Interest Coverage (x)", "r_icr", icr, kind="ratio", fmt="x")
+        _roe(c, m, add, period)
+        cash, debt = c.stock("bs_cash"), c.stock("bs_debt")
+        nd = [None if (d is None or ca is None) else d - ca for d, ca in zip(debt, cash)]
+        eq = c.stock("bs_equity_parent")
+        add("Net Debt to Equity (x)", "r_nde", ratio_vals(nd, eq), kind="ratio", fmt="x")
+        if any(v for v in c.flow("cf_cfo")):
+            rows.append({"label": f"Cash Flow - {unit}", "kind": "section"})
+            add("Operating Cash Flow", "cf_cfo")
+        rows.append({"label": f"Balance Sheet - {unit}", "kind": "section"})
+        add("Net Debt (Cash)", "bs_net_debt", nd, always_nm=True)
         add("Equity (parent)", "bs_equity_parent", eq)
 
     else:  # bank konvensional / syariah

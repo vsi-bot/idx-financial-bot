@@ -11,7 +11,7 @@ V = cfg.SETTINGS.get("validation", {})
 A = cfg.SETTINGS.get("anomaly", {})
 PASS_PCT, FAIL_PCT = V.get("pass_pct", 0.5) / 100, V.get("fail_pct", 3.0) / 100
 ORDER = {"PASS": 0, "WARN": 1, "FAIL": 2}
-REQUIRED = {"general": ["revenue", "net_profit"],
+REQUIRED = {"general": ["revenue", "net_profit"], "financing": ["revenue", "net_profit", "pbt"],
             "bank": ["core_income", "net_profit", "bs_loans", "bs_deposits"],
             "bank_sharia": ["core_income", "net_profit", "bs_loans", "bs_deposits"]}
 COST_NAMES = {"cogs": "beban pokok pendapatan", "opex": "beban usaha", "provision": "beban pencadangan",
@@ -85,7 +85,7 @@ def run_checks(c, m, rows, store, period: Period, has_disc: bool) -> dict:
     # Q1 + Q2 + Q3 = kumulatif (dari angka yang ditampilkan)
     if period.idx > 0:
         div = 1e9 if store["currency"] == "IDR" else 1e6
-        for k in ("revenue", "net_profit") if tpl == "general" else ("nii", "net_profit"):
+        for k in ("nii", "net_profit") if tpl.startswith("bank") else ("revenue", "net_profit"):
             qs = [c.q(Period(period.year, i), k) for i in range(period.idx + 1)]
             cum = c.cum(period, k)
             if None not in qs and cum:
@@ -126,6 +126,9 @@ def run_checks(c, m, rows, store, period: Period, has_disc: bool) -> dict:
         st = _tier(g)
         add("Roll-forward ekuitas", "WARN" if st == "FAIL" else st,
             f"selisih {g * 100:.2f}% (bisa karena OCI/aksi korporasi)")
+
+    # 9. cek-dan-imbang per akun penting (identitas akuntansi). Inti -> FAIL bisa menahan rilis; pendukung -> WARN.
+    checks += identity_checks(c, store, period)
 
     status = max((ch["status"] for ch in checks), key=ORDER.get, default="PASS")
     anomalies = _anomalies(c, m, period)
@@ -229,3 +232,90 @@ def _footnotes(c, m, store, period: Period, has_disc: bool) -> list[str]:
     if eq is not None and eq <= 0:
         notes.append("Negative equity: equity-based ratios are not meaningful (n.m.).")
     return notes
+
+
+# ------------------------------------------------------------------ cek & imbang per akun
+TOL_REL = V.get("identity_tol_pct", 0.1) / 100          # toleransi pembulatan 0,1%
+CORE_FAIL_REL = V.get("identity_fail_pct", 0.5) / 100   # identitas inti > 0,5% -> FAIL (rilis ditahan)
+
+
+def _id_status(lhs, rhs, core, unit):
+    diff = abs(lhs - rhs)
+    if diff <= max(TOL_REL * abs(rhs), unit):           # selisih pembulatan (<= 1 satuan laporan atau 0,1%)
+        return "PASS", diff
+    if not core:
+        return "WARN", diff
+    return ("WARN" if rhs and diff / abs(rhs) <= CORE_FAIL_REL else "FAIL"), diff
+
+
+def identity_checks(c, store, period: Period) -> list[dict]:
+    """Kembalikan daftar cek identitas: {name, status, detail, core, parts:[(label, nilai, tanda)], total:(label, nilai)}.
+    Bagian `parts` & `total` dipakai sheet 'Cek Akun' di spreadsheet rilis untuk rumus selisih."""
+    tpl = store["template"]
+    entry = store["periods"].get(period.key, {"cur": {}, "prior": {}})
+    d = entry["cur"]
+    unit = 1e9 if store["currency"] == "IDR" else 1e6   # satuan tampilan (Rp miliar / juta mata uang asing)
+    unit_tol = 0.05 * unit
+    out = []
+
+    def chk(name, parts, total, core):
+        vals = [v for _, v, _ in parts] + [total[1]]
+        if any(v is None for v in vals):
+            return
+        lhs = sum(v * sg for _, v, sg in parts)
+        st, diff = _id_status(lhs, total[1], core, unit_tol)
+        out.append({"name": name, "status": st, "core": core, "parts": parts, "total": total,
+                    "detail": f"{'inti' if core else 'pendukung'}; selisih {diff / unit:,.1f} "
+                              f"{'miliar' if unit == 1e9 else 'juta'}"})
+
+    def bs(k):
+        return c.bs(period, k)
+
+    # --- inti: neraca seimbang
+    liab_side = [("Total liabilitas", bs("bs_total_liab"), 1)]
+    if bs("bs_syirkah"):
+        liab_side.append(("Dana syirkah temporer", bs("bs_syirkah"), 1))
+    chk("Neraca seimbang: aset = liabilitas (+ syirkah) + ekuitas",
+        liab_side + [("Total ekuitas", bs("bs_equity"), 1)], ("Total aset", bs("bs_total_assets")), True)
+    # --- inti: laba
+    if d.get("np_total") is not None:
+        parts = [("Laba sebelum pajak", d.get("pbt"), 1), ("Beban pajak", d.get("tax"), -1)]
+        if d.get("np_disc"):
+            parts.append(("Laba operasi dihentikan", d["np_disc"], 1))
+        chk("Laba sebelum pajak - pajak = laba periode berjalan", parts, ("Laba periode berjalan", d["np_total"]), True)
+        if d.get("net_profit") is not None:
+            chk("Laba induk + NCI = laba periode berjalan",
+                [("Laba atribusi induk", d["net_profit"], 1), ("Laba atribusi NCI", d.get("np_nci") or 0, 1)],
+                ("Laba periode berjalan", d["np_total"]), True)
+    if tpl == "financing":
+        chk("Pembiayaan: pendapatan - bunga - opex - CKPN = laba sebelum pajak",
+            [("Pendapatan", d.get("revenue"), 1), ("Beban bunga & keuangan", d.get("core_cost"), -1),
+             ("Beban operasional", d.get("opex"), -1), ("Beban CKPN", d.get("provision"), -1),
+             ("Pos operasional lain (neto)", d.get("other_op_net") or 0, 1),
+             ("Pos non-operasional", d.get("non_operating") or 0, 1)],
+            ("Laba sebelum pajak", d.get("pbt")), True)
+        nonop = d.get("non_operating") or 0
+        if d.get("pbt") and abs(nonop) > max(TOL_REL * abs(d["pbt"]), unit_tol):
+            out.append({"name": "Pembiayaan: pos laba rugi tak terpetakan", "status": "WARN", "core": False,
+                        "parts": [], "total": None,
+                        "detail": f"pendukung; {nonop / unit:,.1f} {'miliar' if unit == 1e9 else 'juta'} belum masuk "
+                                  f"pendapatan/beban; cek templat"})
+
+    # --- pendukung
+    if bs("bs_cur_assets") is not None and bs("bs_noncur_assets") is not None:
+        chk("Aset lancar + tidak lancar = total aset",
+            [("Aset lancar", bs("bs_cur_assets"), 1), ("Aset tidak lancar", bs("bs_noncur_assets"), 1)],
+            ("Total aset", bs("bs_total_assets")), False)
+    if bs("bs_cur_liab") is not None and bs("bs_noncur_liab") is not None:
+        chk("Liabilitas jangka pendek + panjang = total liabilitas",
+            [("Liabilitas jangka pendek", bs("bs_cur_liab"), 1), ("Liabilitas jangka panjang", bs("bs_noncur_liab"), 1)],
+            ("Total liabilitas", bs("bs_total_liab")), False)
+    if bs("bs_equity_parent") is not None:
+        chk("Ekuitas induk + NCI = total ekuitas",
+            [("Ekuitas induk", bs("bs_equity_parent"), 1), ("Kepentingan nonpengendali", bs("bs_equity_nci") or 0, 1)],
+            ("Total ekuitas", bs("bs_equity")), False)
+    if d.get("cf_netchg") is not None:
+        chk("Arus kas operasi + investasi + pendanaan = kenaikan kas",
+            [("Arus kas operasi", d.get("cf_cfo"), 1), ("Arus kas investasi", d.get("cf_cfi"), 1),
+             ("Arus kas pendanaan", d.get("cf_cff"), 1)], ("Kenaikan (penurunan) kas neto", d["cf_netchg"]), False)
+    return out

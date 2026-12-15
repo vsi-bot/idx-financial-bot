@@ -12,7 +12,7 @@ from bot2_extractor.pdf_segments import extract_segments
 
 log = logging.getLogger(__name__)
 F = cfg.FOLDERS
-REQUIRED = {"general": ["revenue", "net_profit"], "bank": ["core_income", "net_profit", "bs_loans", "bs_deposits"],
+REQUIRED = {"general": ["revenue", "net_profit"], "financing": ["revenue", "net_profit", "pbt"], "bank": ["core_income", "net_profit", "bs_loans", "bs_deposits"],
             "bank_sharia": ["core_income", "net_profit", "bs_loans", "bs_deposits"]}
 
 
@@ -71,7 +71,7 @@ def run(ticker: str, force: bool = False) -> dict:
         if pdf:
             local_p = cfg.WORK_DIR / f"{ticker}_{p.label}.pdf"
             st.download(pdf["id"], local_p)
-            key = "revenue" if parsed["template"] == "general" else "nii"
+            key = "nii" if parsed["template"].startswith("bank") else "revenue"
             try:
                 segments = extract_segments(local_p, p.year, p.end_date.month, parsed["cur"].get(key),
                                             parsed["prior"].get(key))

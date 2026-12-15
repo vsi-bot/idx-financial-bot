@@ -141,6 +141,18 @@ const BRIDGE_ACTIONS_ = {
     return BRIDGE_ACTIONS_.publish_sheet(r);
   },
 
+  // Baca Google Sheet (mis. "Pengaturan Bot" di _Sistem) sebagai teks: { namaTab: [[sel, ...], ...] }.
+  // Mengembalikan null bila sheet belum ada. Butuh izin Google Sheets (diminta sekali saat deploy ulang).
+  read_sheet: function (r) {
+    const GS = 'application/vnd.google-apps.spreadsheet';
+    const found = bridgeList_(r.folder_id, " and name = '" + bridgeEsc_(r.name) + "' and mimeType = '" + GS + "'");
+    if (!found.length) return null;
+    const ss = SpreadsheetApp.openById(found[0].id);
+    const out = { _id: found[0].id, _url: 'https://docs.google.com/spreadsheets/d/' + found[0].id + '/edit' };
+    ss.getSheets().forEach(function (sh) { out[sh.getName()] = sh.getDataRange().getDisplayValues(); });
+    return out;
+  },
+
   move: function (r) {
     const file = DriveApp.getFileById(r.file_id);
     if (r.new_name) file.setName(r.new_name);

@@ -42,6 +42,24 @@ def resolve(pairs: list[tuple[str, str]]) -> None:
         _render(st, sysf, data)
 
 
+def sweep_excel(has_excel) -> int:
+    """Tutup otomatis entri 'Excel belum diunggah' bila folder periodenya kini sudah berisi .xlsx
+    (mis. Excel masuk lewat scraper IDX, bukan Inbox). has_excel(ticker, period_label) -> bool."""
+    st, sysf = get_storage(), cfg.FOLDERS["system"]
+    data = st.read_json(sysf, STATE, {}) or {}
+    done = []
+    for v in data.values():
+        if v.get("resolved") or "excel" not in v.get("reason", "").lower():
+            continue
+        try:
+            if has_excel(v["ticker"], v["period"]):
+                done.append((v["ticker"], v["period"]))
+        except Exception:
+            continue
+    resolve(done)
+    return len(done)
+
+
 def _render(st, sysf, data):
     active = [v for v in data.values() if not v.get("resolved")]
     done = [v for v in data.values() if v.get("resolved")]

@@ -8,6 +8,7 @@ Sheet: Tabel | Analisis | Penyesuaian | Historis PBV | Rincian Lengkap | Data | 
 - Analisis: margin, kontribusi komponen, jembatan laba (YoY & QoQ), dan cek rekonsiliasi komponen = total.
 File .xlsx ini juga diubah menjadi Google Sheet publik (lihat storage.publish_sheet).
 """
+import re
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -28,10 +29,12 @@ GREY = Font(name=FONT, color="595959")
 SEC = Font(name=FONT, bold=True, color=SECTION)
 PCT = '0.0%;-0.0%;0.0%'
 BPS = '+#,##0" bps";-#,##0" bps";0" bps"'
-EXTRA = ["total_op_income", "pbt", "gross_profit", "operating_profit", "net_profit", "revenue", "tax", "opex",
+EXTRA = ["net_revenue", "core_cost", "total_op_income", "pbt", "gross_profit", "operating_profit", "net_profit", "revenue", "tax", "opex",
          "core_income", "core_cost", "nii", "noncore_income", "provision", "np_nci", "non_operating", "cogs"]
 BRIDGE_G = [("gross_profit", "Laba kotor", 1), ("opex", "Beban usaha", -1), ("non_operating", "Pos non-operasional", 1),
             ("tax", "Beban pajak", -1), ("np_nci", "Kepentingan nonpengendali", -1)]
+BRIDGE_F = [("revenue", "Pendapatan", 1), ("core_cost", "Beban bunga & keuangan", -1), ("opex", "Beban operasional", -1),
+            ("provision", "CKPN", -1), ("tax", "Beban pajak", -1), ("np_nci", "Kepentingan nonpengendali", -1)]
 BRIDGE_B = [("nii", "Pendapatan bunga/bagi hasil bersih", 1), ("noncore_income", "Pendapatan operasional lain", 1),
             ("opex", "Beban operasional", -1), ("provision", "Beban pencadangan", -1), ("tax", "Beban pajak", -1)]
 
@@ -125,7 +128,14 @@ def build(path: Path, table: dict, store: dict) -> Path:
     r = 2
     for x in view["rows"]:
         if x["kind"] == "sec":
-            wsT.cell(row=r, column=1, value=x["label_en"]).font = SEC
+            m = re.search(r"YtD: (\S+) vs (\S+) \| QoQ: (\S+) vs (\S+)\)", x["label_en"])
+            if m:                                          # neraca: kolom = posisi akhir periode, bukan periode laba rugi
+                bh = [x["label_en"].split(" (")[0], m.group(1), m.group(2), "YtD"]
+                if q:
+                    bh += [m.group(3), m.group(4), "QoQ"]
+                _hdr(wsT, r, bh, gcols={4, 7})
+            else:
+                wsT.cell(row=r, column=1, value=x["label_en"]).font = SEC
             r += 1
             continue
         k = x.get("key") or x["label_en"]
@@ -196,7 +206,10 @@ def build(path: Path, table: dict, store: dict) -> Path:
     _hdr(wsA, r, ["Rasio", view["cols"][0], view["cols"][1], "Perubahan (bps)"], gcols={4})
     r += 1
     bank = table["template"].startswith("bank")
-    ratios = ([("CIR (beban operasional / pendapatan operasional)", "opex", "total_op_income"),
+    fin = table["template"] == "financing"
+    ratios = ([("CIR (beban operasional / pendapatan bersih)", "opex", "net_revenue"), ("Margin laba sebelum pajak", "pbt",
+               "revenue"), ("Margin laba bersih", "net_profit", "revenue"), ("Tarif pajak efektif", "tax", "pbt")] if fin else
+              [("CIR (beban operasional / pendapatan operasional)", "opex", "total_op_income"),
                ("Tarif pajak efektif", "tax", "pbt"), ("Marjin laba bersih / pendapatan operasional", "net_profit",
                                                         "total_op_income")] if bank else
               [("Margin laba kotor", "gross_profit", "revenue"), ("Margin laba operasional", "operating_profit", "revenue"),
@@ -237,7 +250,7 @@ def build(path: Path, table: dict, store: dict) -> Path:
         _hdr(wsA, r, ["Pos", "Tanda", f"Dampak ke laba ({unit})", "Porsi dari total penopang / penekan"])
         r += 1
         top = r
-        for k, name, sign in (BRIDGE_B if bank else BRIDGE_G):
+        for k, name, sign in (BRIDGE_B if bank else BRIDGE_F if table["template"] == "financing" else BRIDGE_G):
             if k not in drow:
                 continue
             wsA.cell(row=r, column=1, value=name).font = N
@@ -290,6 +303,9 @@ def build(path: Path, table: dict, store: dict) -> Path:
         wsP.cell(row=2, column=1, value="Tidak ada pos sekali terjadi yang teridentifikasi dari catatan laporan keuangan.").font = GREY
     wsP.column_dimensions["A"].width, wsP.column_dimensions["C"].width, wsP.column_dimensions["D"].width = 60, 34, 40
 
+    # ------------------------------------------------------------------ Cek Akun (cek & imbang per akun penting)
+    _cek_akun(wb.create_sheet("Cek Akun"), table, cur)
+
     # ------------------------------------------------------------------ rincian lengkap (semua pos & rasio bot)
     try:
         write_period_sheet(wb, "Rincian Lengkap", table, store.get("name", tk), tk, cur, scale)
@@ -300,3 +316,46 @@ def build(path: Path, table: dict, store: dict) -> Path:
     wb.active = 0
     wb.save(path)
     return path
+
+
+def _cek_akun(ws, table: dict, cur: str):
+    """Tiap identitas: komponen (angka laporan, satuan penuh) -> jumlah hitung (rumus) vs angka laporan -> selisih
+    & status (rumus). Toleransi = maks(0,1% x angka laporan, 0,05 satuan tampilan). Inti: >0,5% = GAGAL."""
+    unit = 1e9 if cur == "IDR" else 1e6
+    ws["A1"] = f"Cek & imbang per akun penting ({table['period'].label}) - satuan penuh {cur}"
+    ws["A1"].font = B
+    ws["A2"] = ("Inti (neraca seimbang, laba, laba induk + NCI, struktur laba pembiayaan) menahan rilis bila selisih > 0,5%. "
+                "Pendukung hanya peringatan. Toleransi pembulatan: 0,1% atau 0,05 satuan tampilan.")
+    ws["A2"].font = GREY
+    ws["B3"], ws["C3"] = "Toleransi absolut", 0.05 * unit
+    ws["C3"].number_format = "#,##0"
+    r = 5
+    items = [ch for ch in table.get("checks", []) if ch.get("total")]
+    if not items:
+        ws.cell(row=r, column=1, value="Tidak ada cek identitas untuk periode ini.").font = GREY
+    for ch in items:
+        _hdr(ws, r, [ch["name"], "Tanda", "Nilai laporan", "Jenis"])
+        ws.cell(row=r, column=4, value="Inti" if ch["core"] else "Pendukung")
+        r += 1
+        first = r
+        for lab, v, sg in ch["parts"]:
+            ws.cell(row=r, column=1, value="    " + lab).font = N
+            ws.cell(row=r, column=2, value=sg)
+            ws.cell(row=r, column=3, value=v).number_format = "#,##0;(#,##0)"
+            r += 1
+        last = r - 1
+        ws.cell(row=r, column=1, value="Jumlah hitung").font = B
+        ws.cell(row=r, column=3, value=f"=SUMPRODUCT(B{first}:B{last},C{first}:C{last})").number_format = "#,##0;(#,##0)"
+        ws.cell(row=r + 1, column=1, value=ch["total"][0] + " (laporan)").font = B
+        ws.cell(row=r + 1, column=3, value=ch["total"][1]).number_format = "#,##0;(#,##0)"
+        ws.cell(row=r + 2, column=1, value="Selisih").font = B
+        ws.cell(row=r + 2, column=3, value=f"=C{r}-C{r + 1}").number_format = "#,##0;(#,##0)"
+        ws.cell(row=r + 3, column=1, value="Status").font = B
+        tol = f"MAX(0.001*ABS(C{r + 1}),$C$3)"
+        fail = f'IF(ABS(C{r + 2})<=0.005*ABS(C{r + 1}),"PERINGATAN","GAGAL")' if ch["core"] else '"PERINGATAN"'
+        st = ws.cell(row=r + 3, column=3, value=f'=IF(ABS(C{r + 2})<={tol},"SESUAI",{fail})')
+        st.font = B
+        r += 5
+    ws.column_dimensions["A"].width = 62
+    for col, w in (("B", 10), ("C", 24), ("D", 14)):
+        ws.column_dimensions[col].width = w

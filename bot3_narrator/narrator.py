@@ -64,6 +64,11 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
         else:
             continue
         entry = data["periods"][pk]
+        from core.sysfiles import release_mode
+        if release_mode(ticker) == "Tahan":
+            hold(P, "Rilis = Tahan di Google Sheet Pengaturan Bot",
+                 f"ubah kolom Rilis {ticker} menjadi 'Ya' di _Sistem/Pengaturan Bot bila sudah boleh dikirim")
+            continue
         if entry.get("fiscal_ok") is False:
             hold(P, "tahun buku bukan Januari-Desember", "periode kuartal perlu dipetakan manual; hubungi pengembang")
             continue
@@ -76,7 +81,7 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             tpl_ok = True
         if (not tpl_ok or entry["cur"].get("_revenue_proxy")) and ticker not in review_ok():
             hold(P, f"template laporan baru ({data.get('industry') or data.get('template')}) perlu ditinjau sekali",
-                 f"cek tabel di Excel emiten; jika benar, tambahkan {ticker} ke _Sistem/review_ok.txt")
+                 f"cek tabel di Excel emiten; jika benar, isi Template OK = Ya untuk {ticker} di _Sistem/Pengaturan Bot")
             continue
         if os.getenv("HOLD_PUBLISH") == "1":
             hold(P, "gerbang mutu (golden set) gagal untuk versi kode/konfigurasi terbaru",

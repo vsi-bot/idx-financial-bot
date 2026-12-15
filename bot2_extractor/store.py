@@ -44,6 +44,9 @@ def ingest(d: dict, parsed: dict, segments: dict | None, file_md5: dict) -> None
             entry[side][f"seg_rev::{nk}"] = vals["revenue"]
             if vals.get("profit") is not None:
                 entry[side][f"seg_profit::{nk}"] = vals["profit"]
+    for id_label, en in (parsed.get("names_en") or {}).items():   # label Inggris resmi dari Excel IDX
+        if en:
+            d.setdefault("names_en", {})[norm(id_label)] = en
     entry["currency"] = parsed["currency"]
     entry["fiscal_ok"] = parsed.get("fiscal_ok", True)
     if parsed.get("diag"):

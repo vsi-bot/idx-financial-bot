@@ -72,6 +72,9 @@ def main():
         passed = got is not None and abs(got - exp) <= abs(exp) * tol
         ok += passed
         bad += not passed
+        if "-v" in sys.argv:                         # tampilkan semua cek validasi
+            for ch in t.get("checks", []):
+                print(f"    [{ch['status']}] {ch['name']}: {ch.get('detail', '')}")
         print(f"{'PASS' if passed else 'FAIL'} {tk} {label} {key}[{col}] = {got} (harapan {exp}) | validasi: {t['status']}")
     print(f"\nHasil: {ok} lolos, {bad} gagal")
     sys.exit(1 if bad else 0)

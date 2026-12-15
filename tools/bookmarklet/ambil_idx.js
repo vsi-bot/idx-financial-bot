@@ -1,8 +1,10 @@
 /* Bookmarklet "Ambil Dokumen IDX" (Victoria Sekuritas).
  *
  * Dijalankan oleh ANDA di browser Anda sendiri, di halaman www.idx.co.id (lolos Cloudflare karena Anda yang membuka).
- * - "Ambil dokumen baru": pengumuman 3 hari terakhir (annual report, pubex, presentasi, siaran pers) +
- *   laporan keuangan 2 periode terakhir untuk emiten watchlist.
+ * Tugas terpisah agar tidak bentrok (satu tugas berjalan pada satu waktu, catatan bersama):
+ * - "Update rutin": emiten terdaftar; pengumuman 10 hari terakhir + laporan keuangan 2 periode terakhir.
+ * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); LK 2 periode terakhir, annual report terakhir,
+ *   pengumuman 10 hari. Setelah selesai, emiten pindah ke "Update rutin".
  * - "Isi mundur": dokumen 5 tahun ke belakang, dari yang terbaru, maks. 50 file per klik.
  * File diunduh ke folder Download dengan nama yang dikenali Bot 1; seret ke Google Drive > Inbox.
  *
@@ -12,7 +14,8 @@
  */
 (async () => {
   const DEFAULT_WL = "__WATCHLIST__".split(" ").filter(Boolean);
-  const BACKFILL_YEARS = 5, NEW_DAYS = 3, MAX_FILES = 50, MAX_CALLS = 60, ARCHIVE_DAYS = 180;
+  const DEFAULT_NEW = "__BARU__".split(" ").filter(Boolean);    // emiten yang baru masuk watchlist (narasi_mulai terisi)
+  const BACKFILL_YEARS = 5, NEW_DAYS = 10, MAX_FILES = 50, MAX_CALLS = 60, ARCHIVE_DAYS = 180;
   const KINDS = [
     ["annual_report", /laporan tahunan|annual report/i, "Annual Report"],
     ["pubex", /public expose|paparan publik|pubex/i, "Public Expose"],
@@ -37,6 +40,8 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { log("⚠️ Catatan tidak tersimpan: " + e.message); } };
   // daftar emiten: bisa diganti dari panel (tempel kolom kode saham dari Excel); disimpan di browser ini
   let WL = Array.isArray(db.wl) && db.wl.length ? db.wl : DEFAULT_WL;
+  if (!Array.isArray(db.baru)) db.baru = DEFAULT_NEW.filter(t => WL.includes(t));   // antrean "Emiten baru"
+  const routine = () => WL.filter(t => !db.baru.includes(t));
   const HEADERS = ["KODE", "CODE", "NAMA", "NAME", "EFEK", "LIST", "DATA"];   // judul kolom Excel, bukan kode saham
   const parseCodes = text => [...new Set(String(text).toUpperCase().split(/[^A-Z0-9]+/).filter(t => /^[A-Z]{4}$/.test(t) && !HEADERS.includes(t)))];
 
@@ -50,7 +55,8 @@
     '<div style="background:#c00000;color:#fff;padding:8px 10px;border-radius:7px 7px 0 0;display:flex;justify-content:space-between">' +
     '<b>Ambil Dokumen IDX</b><span id="vsi-x" style="cursor:pointer">✕</span></div>' +
     '<div style="padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap">' +
-    '<button id="vsi-new">Ambil dokumen baru</button><button id="vsi-back">Isi mundur (' + MAX_FILES + ' file)</button>' +
+    '<button id="vsi-new">Update rutin (' + NEW_DAYS + ' hari)</button><button id="vsi-baru">Emiten baru</button>' +
+    '<button id="vsi-back">Isi mundur (' + MAX_FILES + ' file)</button>' +
     '<button id="vsi-stat">Status</button><button id="vsi-wl">Daftar emiten</button><button id="vsi-sync">Sinkron riwayat</button></div>' +
     '<div id="vsi-ed" style="display:none;padding:0 10px 8px">' +
     '<div id="vsi-hint" style="font-size:12px;margin-bottom:4px"></div>' +
@@ -118,7 +124,7 @@
     return res.length ? (g(res[0], "Attachments") || []) : [];
   }
 
-  async function announcements(tk, from, to) {
+  async function announcements(tk, from, to, list = WL) {
     const out = [], seen = new Set(), size = 100;
     for (let page = 0; page < 10; page++) {
       const d = await api("/primary/ListedCompany/GetAnnouncement", { kodeEmiten: tk, emitenType: "*", indexFrom: page * size,
@@ -132,7 +138,7 @@
         seen.add(id); fresh++;
         const code = String(g(p, "Kode_Emiten") || "").trim().toUpperCase();
         const title = String(g(p, "JudulPengumuman") || "");
-        if (!WL.includes(code) || SKIP.test(title) || (SR.test(title) && !AR_TITLE.test(title))) continue;
+        if (!list.includes(code) || SKIP.test(title) || (SR.test(title) && !AR_TITLE.test(title))) continue;
         const kind = KINDS.find(k => k[1].test(title));
         if (!kind) continue;
         for (const a of g(rep, "attachments") || []) {
@@ -198,29 +204,65 @@
   }
 
   // ------------------------------------------------------------------ mode
-  async function modeNew() {
-    const today = new Date(), from = new Date(today - NEW_DAYS * 864e5);
-    log("Mencari pengumuman " + NEW_DAYS + " hari terakhir...");
-    const docs = await announcements("", ymd(from), ymd(today));
-    const items = docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }));
-    const ps = periodsSince(today.getFullYear() - 1).slice(-2);
-    log("Mengecek laporan keuangan " + ps.map(p => p.label).join(" & ") + " untuk " + WL.length + " emiten...");
+  async function recentFs(list, ps, items) {
     let n = 0;
     for (const p of ps)
-      for (const tk of WL) {
-        if (!busy) return;
+      for (const tk of list) {
+        if (!busy) return false;
         const key = "fs|" + tk + "|" + p.key;
-        if (db.tasks[key]) continue;
-        const atts = await financialFiles(tk, p);
-        const fs = fsItems(tk, p, atts);
-        if (fs.some(f => /\.xlsx$/.test(f.name))) db.tasks[key] = Date.now();   // sudah ada Excel: tidak dicek lagi
+        if (db.tasks[key]) continue;                                        // sudah ada / tercatat
+        const fs = fsItems(tk, p, await financialFiles(tk, p));
+        if (fs.some(f => /\.xlsx$/.test(f.name))) db.tasks[key] = Date.now();   // Excel ada: tidak dicek lagi
         items.push(...fs);
         if (++n % 10 === 0) log("  ... " + n + " pengecekan");
       }
     save();
-    const fresh = items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)] && !db.names[it.name]; } catch (e) { return false; } });
-    log("Ditemukan " + fresh.length + " file baru.");
-    const fail = await grabAll(fresh);
+    return true;
+  }
+  const fresh = items => items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)] && !db.names[it.name]; } catch (e) { return false; } });
+
+  async function modeNew() {
+    const list = routine(), today = new Date(), from = new Date(today - NEW_DAYS * 864e5);
+    if (db.baru.length) log("(" + db.baru.length + " emiten baru diurus tombol 'Emiten baru', tidak di sini.)");
+    log("Update rutin " + list.length + " emiten: pengumuman " + NEW_DAYS + " hari terakhir...");
+    const docs = await announcements("", ymd(from), ymd(today), list);
+    const items = docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }));
+    const ps = periodsSince(today.getFullYear() - 1).slice(-2);
+    log("Mengecek laporan keuangan " + ps.map(p => p.label).join(" & ") + "...");
+    if (!await recentFs(list, ps, items)) return 0;
+    const todo = fresh(items);
+    log("Ditemukan " + todo.length + " file baru.");
+    return await grabAll(todo);
+  }
+
+  async function modeBaru() {
+    const list = db.baru.filter(t => WL.includes(t));
+    if (!list.length) { log("Tidak ada emiten baru. Emiten baru muncul di sini setelah ditambahkan lewat 'Daftar emiten'."); return 0; }
+    const today = new Date(), from = new Date(today - NEW_DAYS * 864e5), lastY = today.getFullYear() - 1;
+    log("Emiten baru (" + list.length + "): " + list.slice(0, 15).join(", ") + (list.length > 15 ? ", ..." : ""));
+    const docs = await announcements("", ymd(from), ymd(today), list);
+    let fail = await grabAll(fresh(docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }))));
+    const ps = periodsSince(lastY).slice(-2);
+    for (const tk of list) {
+      if (!busy || saved >= MAX_FILES) break;
+      const items = [];
+      if (!await recentFs([tk], ps, items)) break;
+      const arKey = "ar|" + tk + "|" + lastY;
+      if (!db.tasks[arKey]) {
+        const atts = (await financialFiles(tk, { year: lastY }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || ""))
+          .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
+        items.push(...atts.map(a => ({ url: a.File_Path, tk, name: docName({ tk, label: "Annual Report", year: lastY, orig: a.File_Name }, false) })));
+        if (atts.length) db.tasks[arKey] = Date.now();
+      }
+      const before = fail;
+      fail += await grabAll(fresh(items));
+      if (fail === before && !fresh(items).length) {                       // emiten ini beres: pindah ke Update rutin
+        db.baru = db.baru.filter(t => t !== tk); save();
+        log("  ✓ " + tk + " selesai, kini ikut Update rutin.");
+      }
+    }
+    log(db.baru.length ? "Sisa " + db.baru.length + " emiten baru; klik 'Emiten baru' lagi untuk melanjutkan." : "✅ Semua emiten baru selesai.");
+    updateBaruLabel();
     return fail;
   }
 
@@ -340,20 +382,26 @@
     const codes = parseCodes(ta.value);
     if (!codes.length) return log("⚠️ Tidak ada kode saham 4 huruf yang terbaca. Salin kolom kode saham saja dari Excel.");
     if (codes.length > 300 && !confirm(codes.length + " emiten: klik pertama bisa makan beberapa menit. Lanjut?")) return;
-    WL = codes; db.wl = codes; save(); ed.style.display = "none";
+    const added = codes.filter(c => !WL.includes(c));
+    db.baru = [...new Set(db.baru.filter(t => codes.includes(t)).concat(added))];
+    WL = codes; db.wl = codes; save(); ed.style.display = "none"; updateBaruLabel();
+    if (added.length) log("Emiten baru (" + added.length + "): " + added.slice(0, 15).join(", ") + (added.length > 15 ? ", ..." : "") + " → klik 'Emiten baru'.");
     log("✅ Daftar emiten disimpan: " + codes.length + " emiten (" + codes.slice(0, 12).join(", ") + (codes.length > 12 ? ", ..." : "") + ").");
   };
   box.querySelector("#vsi-def").onclick = () => {
-    WL = DEFAULT_WL; delete db.wl; save(); ta.value = WL.join("\n");
+    WL = DEFAULT_WL; delete db.wl; db.baru = db.baru.filter(t => WL.includes(t)); save(); ta.value = WL.join("\n"); updateBaruLabel();
     log("Daftar emiten kembali ke bawaan (" + WL.length + " emiten).");
   };
+  function updateBaruLabel() { box.querySelector("#vsi-baru").textContent = "Emiten baru (" + db.baru.length + ")"; }
+  updateBaruLabel();
   box.querySelector("#vsi-new").onclick = () => run(modeNew);
+  box.querySelector("#vsi-baru").onclick = () => run(modeBaru);
   box.querySelector("#vsi-back").onclick = () => run(modeBackfill);
   box.querySelector("#vsi-stat").onclick = () => {
     const t = Object.keys(db.tasks);
     log("Status: " + Object.keys(db.files).length + " file pernah diunduh di browser ini; " +
         t.filter(k => k.startsWith("fs|")).length + " laporan keuangan, " + t.filter(k => !k.startsWith("fs|")).length +
-        " tugas dokumen lain tercatat selesai. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ".");
+        " tugas dokumen lain tercatat selesai. Emiten baru menunggu: " + db.baru.length + ". Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ".");
   };
   log("Siap. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ". Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
 })();

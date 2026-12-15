@@ -132,7 +132,12 @@ def route_support(st, wl: dict) -> list[str]:
             continue
         archive = f["name"].upper().startswith("ARSIP ")     # dokumen lama dari bookmarklet/isi mundur
         dest = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}" + ("/Arsip" if archive else ""))
-        if any(c["name"] == f["name"] for c in st.list(dest) if not c["is_folder"]):   # sudah ada: jangan dobel
+        others = [c for c in st.list(dest) if not c["is_folder"]]
+        other_dir = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}" + ("" if archive else "/Arsip"), create=False)
+        if other_dir:
+            others += [c for c in st.list(other_dir) if not c["is_folder"]]
+        if any(c["name"] == f["name"] or (f.get("md5") and c.get("md5") == f.get("md5")) for c in others):
+            # sudah ada (nama sama, atau isi sama walau nama beda): jangan dobel
             st.move(f["id"], st.folder(f"{F['inbox']}/_Duplikat"), parent)
             continue
         mv = st.move(f["id"], dest, parent) or {}

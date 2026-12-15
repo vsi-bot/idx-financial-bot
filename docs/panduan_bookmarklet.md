@@ -44,6 +44,19 @@ di Drive klik kanan file `_Sistem/watchlist.csv` lama › **File information ›
 (jangan unggah sebagai file baru, agar tidak ada dua file bernama sama). Emiten di luar watchlist bot: laporan
 keuangannya tetap disimpan tetapi tidak dianalisis, dan dokumen pendukungnya masuk `Inbox/_Tidak Dikenali`.
 
+## Riwayat Dokumen & sinkron (agar tidak dobel)
+- Bot 1 membuat spreadsheet privat **`_Sistem/Riwayat Dokumen`** dari isi Drive (diperbarui otomatis, paling lambat
+  tiap 6 jam; ±30 menit setelah ada file baru):
+  - **Per Emiten**: ✓ per periode laporan keuangan (1Q21 …) dan annual report (AR2021 …), plus jumlah dokumen pendukung.
+  - **Dokumen Pendukung**: daftar file per emiten. **Kunci**: kode ringkas untuk bookmarklet.
+- Di bookmarklet klik **Sinkron riwayat** → buka sheet **Per Emiten**, **Ctrl+A**, **Ctrl+C** → tempel → **Simpan**.
+  Semua yang bertanda ✓ tidak akan diunduh lagi. Boleh juga menyalin sheet itu ke Excel, menandai sendiri (isi sel
+  dengan ✓ atau 1 = tidak perlu diambil; kosong, `-` atau `0` = belum ada), lalu tempel dari Excel.
+- Bookmarklet juga mengingat sendiri file yang pernah diunduhnya di browser ini.
+- Laporan keberlanjutan (sustainability report) dan lampirannya **tidak diambil**. Pengumuman gabungan "Laporan
+  Tahunan dan Laporan Keberlanjutan" tetap diambil bagian annual report-nya saja.
+- Bot 1 membuang dokumen pendukung kembar berdasarkan nama **dan isi file** (nama beda, isi sama → `Inbox/_Duplikat`).
+
 ## Yang terjadi di Drive
 - Laporan keuangan → folder periode emiten (sebelum 2025 diarsipkan otomatis oleh Bot 1). File kembar dibuang otomatis.
 - Dokumen pendukung terbaru → `Emiten/KODE/Dokumen Pendukung` dan diekstrak Gemini.

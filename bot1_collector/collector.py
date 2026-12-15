@@ -231,13 +231,19 @@ def run(scrape_allowed: bool = True) -> list[str]:
     wl = watchlist()
     state = _load_state(st)
     sync_have(st, state, wl)
+    moved = []
     try:                                          # dokumen pendukung (annual report, pubex, presentasi) lebih dulu
         from core import docs
-        docs.route_support(st, wl)
+        moved = docs.route_support(st, wl) or []
     except Exception as e:
         log.warning("Dokumen pendukung dilewati: %s", e)
     changed = process_inbox(st, state, wl)
     if scrape_allowed and should_scrape(state):
         changed |= scrape(st, state, wl)
+    try:                                          # Riwayat Dokumen (untuk Excel & tombol "Sinkron riwayat" bookmarklet)
+        from core import riwayat
+        riwayat.build(st, state, wl, changed=bool(moved or changed))
+    except Exception as e:
+        log.warning("Riwayat Dokumen dilewati: %s", e)
     st.write_json(F["system"], STATE, state)
     return sorted(changed)

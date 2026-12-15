@@ -20,6 +20,9 @@
     ["siaran_pers", /siaran pers|press release/i, "Press Release"],
   ];
   const SKIP = /rencana|pemberitahuan rencana|jadwal|undangan|ralat jadwal/i;
+  // laporan keberlanjutan (sustainability report) & lampirannya tidak diambil
+  const SR = /keberlanjutan|berkelanjutan|sustainab|\bESG\b|\bSR[ _-]?20\d\d/i;
+  const AR_TITLE = /laporan tahunan|annual report/i;
   const STORE = "vsiIdxBookmarklet_v1";
 
   if (!/(^|\.)idx\.co\.id$/.test(location.hostname)) {
@@ -30,7 +33,7 @@
 
   // ------------------------------------------------------------------ catatan (di browser ini saja)
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } };
-  const db = Object.assign({ files: {}, tasks: {} }, load());
+  const db = Object.assign({ files: {}, tasks: {}, names: {} }, load());
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { log("⚠️ Catatan tidak tersimpan: " + e.message); } };
   // daftar emiten: bisa diganti dari panel (tempel kolom kode saham dari Excel); disimpan di browser ini
   let WL = Array.isArray(db.wl) && db.wl.length ? db.wl : DEFAULT_WL;
@@ -48,10 +51,9 @@
     '<b>Ambil Dokumen IDX</b><span id="vsi-x" style="cursor:pointer">✕</span></div>' +
     '<div style="padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap">' +
     '<button id="vsi-new">Ambil dokumen baru</button><button id="vsi-back">Isi mundur (' + MAX_FILES + ' file)</button>' +
-    '<button id="vsi-stat">Status</button><button id="vsi-wl">Daftar emiten</button></div>' +
+    '<button id="vsi-stat">Status</button><button id="vsi-wl">Daftar emiten</button><button id="vsi-sync">Sinkron riwayat</button></div>' +
     '<div id="vsi-ed" style="display:none;padding:0 10px 8px">' +
-    '<div style="font-size:12px;margin-bottom:4px">Tempel <b>kolom kode saham</b> dari Excel (satu kode per baris; ' +
-    'jangan ikut kolom nama perusahaan). Kode 4 huruf saja yang dipakai.</div>' +
+    '<div id="vsi-hint" style="font-size:12px;margin-bottom:4px"></div>' +
     '<textarea id="vsi-ta" rows="8" style="width:100%;box-sizing:border-box;font:12px monospace"></textarea>' +
     '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button id="vsi-save">Simpan</button>' +
     '<button id="vsi-def">Kembalikan ke bawaan</button><button id="vsi-cancel">Batal</button></div></div>' +
@@ -130,13 +132,13 @@
         seen.add(id); fresh++;
         const code = String(g(p, "Kode_Emiten") || "").trim().toUpperCase();
         const title = String(g(p, "JudulPengumuman") || "");
-        if (!WL.includes(code) || SKIP.test(title)) continue;
+        if (!WL.includes(code) || SKIP.test(title) || (SR.test(title) && !AR_TITLE.test(title))) continue;
         const kind = KINDS.find(k => k[1].test(title));
         if (!kind) continue;
         for (const a of g(rep, "attachments") || []) {
           const url = g(a, "FullSavePath");
           const orig = g(a, "OriginalFilename", "PDFFilename") || url;
-          if (url && extOf(orig || url) === "pdf")
+          if (url && extOf(orig || url) === "pdf" && !SR.test(orig) && !SR.test(url))
             out.push({ url, tk: code, kind: kind[0], label: kind[2], orig, published: g(p, "TglPengumuman") || "" });
         }
       }
@@ -165,7 +167,7 @@
   let saved = 0, limitNoted = false;
   async function grab(url, name) {
     const href = idxUrl(url);
-    if (db.files[href]) return false;
+    if (db.files[href] || db.names[name]) return false;          // sudah pernah diunduh / sudah ada di Drive
     const r = await fetch(href, { credentials: "include" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const blob = await r.blob();
@@ -179,7 +181,7 @@
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    db.files[href] = Date.now(); save(); saved++;
+    db.files[href] = Date.now(); db.names[name] = 1; save(); saved++;
     log("  ⬇ " + name + " (" + Math.round(blob.size / 1024) + " KB)");
     await sleep(900);
     return true;
@@ -216,7 +218,7 @@
         if (++n % 10 === 0) log("  ... " + n + " pengecekan");
       }
     save();
-    const fresh = items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)]; } catch (e) { return false; } });
+    const fresh = items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)] && !db.names[it.name]; } catch (e) { return false; } });
     log("Ditemukan " + fresh.length + " file baru.");
     const fail = await grabAll(fresh);
     return fail;
@@ -240,7 +242,7 @@
         let items = [];
         if (t.t === "fs") items = fsItems(t.tk, t.p, await financialFiles(t.tk, t.p));
         else if (t.t === "ar") {
-          const atts = (await financialFiles(t.tk, { year: t.y }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || ""))
+          const atts = (await financialFiles(t.tk, { year: t.y }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || ""))
             .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
           const latest = t.y === today.getFullYear() - 1;
           items = atts.map(a => ({ url: a.File_Path, tk: t.tk,
@@ -254,7 +256,7 @@
           });
         }
         fail += await grabAll(items);
-        const remaining = items.filter(i => { try { return !db.files[idxUrl(i.url)]; } catch (e) { return false; } }).length;
+        const remaining = items.filter(i => { try { return !db.files[idxUrl(i.url)] && !db.names[i.name]; } catch (e) { return false; } }).length;
         db.att = db.att || {};
         if (!remaining || saved < MAX_FILES && (db.att[t.key] = (db.att[t.key] || 0) + 1) >= 3)
           db.tasks[t.key] = Date.now();        // selesai, atau sudah 3x gagal (dilewati agar tidak macet)
@@ -280,13 +282,61 @@
     busy = false;
   }
 
-  const ed = box.querySelector("#vsi-ed"), ta = box.querySelector("#vsi-ta");
+  const ed = box.querySelector("#vsi-ed"), ta = box.querySelector("#vsi-ta"), hint = box.querySelector("#vsi-hint");
+  const def = box.querySelector("#vsi-def");
+  let edMode = "wl";
   box.querySelector("#vsi-wl").onclick = () => {
     if (busy) return log("Tunggu proses selesai dulu.");
+    edMode = "wl"; def.style.display = "";
+    hint.innerHTML = "Tempel <b>kolom kode saham</b> dari Excel (satu kode per baris; jangan ikut kolom nama perusahaan).";
     ta.value = WL.join("\n"); ed.style.display = "block";
   };
+  box.querySelector("#vsi-sync").onclick = () => {
+    if (busy) return log("Tunggu proses selesai dulu.");
+    edMode = "sync"; def.style.display = "none"; ta.value = "";
+    hint.innerHTML = "Buka spreadsheet <b>_Sistem › Riwayat Dokumen</b> di Drive, sheet <b>Per Emiten</b> (atau kolom " +
+      "<b>Kunci</b>), tekan Ctrl+A lalu Ctrl+C, tempel di sini, klik Simpan. Dokumen yang sudah ada tidak akan diunduh lagi.";
+    ed.style.display = "block";
+  };
+  // baca isi tempelan: baris "fs|KODE|2026-tw3", "ar|KODE|2024", "file|nama.pdf", atau tabel Per Emiten (judul kolom 1Q21.. / AR2021..)
+  function parseHistory(text) {
+    const out = { fs: [], ar: [], file: [] };
+    const lines = String(text).split(/\r?\n/);
+    let cols = null;
+    const none = /^(|-|–|0|x|tidak|belum)$/i;
+    for (const line of lines) {
+      const k = line.trim();
+      let m;
+      if ((m = k.match(/^fs\|([A-Z]{4})\|(\d{4}-(tw[123]|audit))$/))) { out.fs.push("fs|" + m[1] + "|" + m[2]); continue; }
+      if ((m = k.match(/^ar\|([A-Z]{4})\|(\d{4})$/))) { out.ar.push(k); continue; }
+      if ((m = k.match(/^file\|(.+)$/))) { out.file.push(m[1].trim()); continue; }
+      const cells = line.split("\t").map(c => c.trim());
+      if (cells.some(c => /^(1Q|2Q|3Q|FY)\d{2}$/i.test(c) || /^AR20\d{2}$/i.test(c))) { cols = cells.map(c => c.toUpperCase()); continue; }
+      if (!cols || !/^[A-Z]{4}$/.test((cells[0] || "").toUpperCase())) continue;
+      const tk = cells[0].toUpperCase();
+      cells.forEach((c, i) => {
+        const h = cols[i] || "";
+        if (i === 0 || none.test(c)) return;
+        let p;
+        if ((p = h.match(/^(1Q|2Q|3Q|FY)(\d{2})$/))) out.fs.push("fs|" + tk + "|20" + p[2] + "-" + { "1Q": "tw1", "2Q": "tw2", "3Q": "tw3", FY: "audit" }[p[1]]);
+        else if ((p = h.match(/^AR(20\d{2})$/))) out.ar.push("ar|" + tk + "|" + p[1]);
+      });
+    }
+    return out;
+  }
   box.querySelector("#vsi-cancel").onclick = () => { ed.style.display = "none"; };
   box.querySelector("#vsi-save").onclick = () => {
+    if (edMode === "sync") {
+      const h = parseHistory(ta.value);
+      if (!h.fs.length && !h.ar.length && !h.file.length)
+        return log("⚠️ Tidak ada yang terbaca. Salin seluruh sheet 'Per Emiten' (dengan baris judul) atau kolom 'Kunci'.");
+      const now = Date.now();
+      h.fs.concat(h.ar).forEach(k => { db.tasks[k] = now; });
+      h.file.forEach(n => { db.names[n] = 1; });
+      save(); ed.style.display = "none";
+      return log("✅ Riwayat disinkron: " + h.fs.length + " laporan keuangan, " + h.ar.length + " annual report, " +
+                 h.file.length + " dokumen pendukung ditandai sudah ada. Semuanya tidak akan diunduh lagi.");
+    }
     const codes = parseCodes(ta.value);
     if (!codes.length) return log("⚠️ Tidak ada kode saham 4 huruf yang terbaca. Salin kolom kode saham saja dari Excel.");
     if (codes.length > 300 && !confirm(codes.length + " emiten: klik pertama bisa makan beberapa menit. Lanjut?")) return;

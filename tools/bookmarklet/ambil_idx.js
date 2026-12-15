@@ -3,8 +3,9 @@
  * Dijalankan oleh ANDA di browser Anda sendiri, di halaman www.idx.co.id (lolos Cloudflare karena Anda yang membuka).
  * Tugas terpisah agar tidak bentrok (satu tugas berjalan pada satu waktu, catatan bersama):
  * - "Update rutin": emiten terdaftar; pengumuman 10 hari terakhir + laporan keuangan 2 periode terakhir.
- * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); LK 2 periode terakhir, annual report terakhir,
- *   pengumuman 10 hari. Setelah selesai, emiten pindah ke "Update rutin".
+ * - "Emiten baru": emiten yang baru masuk daftar (rebalancing); per emiten semua dokumen 5 tahun, terbaru -> terlama,
+ *   baru pindah ke emiten berikutnya. Setelah lengkap, emiten pindah ke "Update rutin".
+ * - "Isi mundur": sama, untuk semua emiten. Maks. 100 file per klik. Lampiran tak penting dilewati (opini auditor tetap).
  * - "Isi mundur": dokumen 5 tahun ke belakang, dari yang terbaru, maks. 50 file per klik.
  * File diunduh ke folder Download dengan nama yang dikenali Bot 1; seret ke Google Drive > Inbox.
  *
@@ -15,7 +16,7 @@
 (async () => {
   const DEFAULT_WL = "__WATCHLIST__".split(" ").filter(Boolean);
   const DEFAULT_NEW = "__BARU__".split(" ").filter(Boolean);    // emiten yang baru masuk watchlist (narasi_mulai terisi)
-  const BACKFILL_YEARS = 5, NEW_DAYS = 10, MAX_FILES = 50, MAX_CALLS = 60, ARCHIVE_DAYS = 180;
+  const BACKFILL_YEARS = 5, NEW_DAYS = 10, MAX_FILES = 100, MAX_CALLS = 150, ARCHIVE_DAYS = 180;
   const KINDS = [
     ["annual_report", /laporan tahunan|annual report/i, "Annual Report"],
     ["pubex", /public expose|paparan publik|pubex/i, "Public Expose"],
@@ -26,6 +27,10 @@
   // laporan keberlanjutan (sustainability report) & lampirannya tidak diambil
   const SR = /keberlanjutan|berkelanjutan|sustainab|\bESG\b|\bSR[ _-]?20\d\d/i;
   const AR_TITLE = /laporan tahunan|annual report/i;
+  // lampiran yang tidak perlu (surat pengantar, checklist, pernyataan, versi publikasi ringkas, dsb.)
+  const JUNK = /surat|cover|pengantar|check ?list|tanda terima|bukti|ralat|pernyataan|\bSPD\b|publikasi|DIR\.|^\d+[._]\d|undangan|kuasa|formulir/i;
+  // lampiran penting yang tetap diambil walau bukan file utama: opini/laporan auditor independen
+  const AUDIT = /auditor|opini|pendapat|independen|independent/i;
   const STORE = "vsiIdxBookmarklet_v1";
 
   if (!/(^|\.)idx\.co\.id$/.test(location.hostname)) {
@@ -41,6 +46,19 @@
   // daftar emiten: bisa diganti dari panel (tempel kolom kode saham dari Excel); disimpan di browser ini
   let WL = Array.isArray(db.wl) && db.wl.length ? db.wl : DEFAULT_WL;
   if (!Array.isArray(db.baru)) db.baru = DEFAULT_NEW.filter(t => WL.includes(t));   // antrean "Emiten baru"
+  // perbaikan v6: versi lama menandai laporan keuangan "selesai" sebelum Excel-nya benar-benar terunduh
+  let repaired = 0;
+  if (!db.repairExcel) {
+    const roman = { tw1: "I", tw2: "II", tw3: "III", audit: "(IV|Tahunan|Annual|FY|Audit)" };
+    const got = Object.keys(db.names).concat(Object.keys(db.files).map(u => { try { return decodeURIComponent(u); } catch (e) { return u; } }));
+    for (const k of Object.keys(db.tasks)) {
+      const m = k.match(/^fs\|([A-Z]{4})\|(\d{4})-(tw[123]|audit)$/);
+      if (!m || (db.syncKeys || {})[k]) continue;
+      const re = new RegExp("FinancialStatement-" + m[2] + "-" + roman[m[3]] + "-" + m[1] + "\\.xlsx", "i");
+      if (!got.some(x => re.test(x))) { delete db.tasks[k]; repaired++; }
+    }
+    db.repairExcel = Date.now(); save();
+  }
   const routine = () => WL.filter(t => !db.baru.includes(t));
   const HEADERS = ["KODE", "CODE", "NAMA", "NAME", "EFEK", "LIST", "DATA"];   // judul kolom Excel, bukan kode saham
   const parseCodes = text => [...new Set(String(text).toUpperCase().split(/[^A-Z0-9]+/).filter(t => /^[A-Z]{4}$/.test(t) && !HEADERS.includes(t)))];
@@ -141,12 +159,12 @@
         if (!list.includes(code) || SKIP.test(title) || (SR.test(title) && !AR_TITLE.test(title))) continue;
         const kind = KINDS.find(k => k[1].test(title));
         if (!kind) continue;
-        for (const a of g(rep, "attachments") || []) {
-          const url = g(a, "FullSavePath");
-          const orig = g(a, "OriginalFilename", "PDFFilename") || url;
-          if (url && extOf(orig || url) === "pdf" && !SR.test(orig) && !SR.test(url))
-            out.push({ url, tk: code, kind: kind[0], label: kind[2], orig, published: g(p, "TglPengumuman") || "" });
-        }
+        let atts = (g(rep, "attachments") || []).map(a => ({ url: g(a, "FullSavePath"), orig: g(a, "OriginalFilename", "PDFFilename") || g(a, "FullSavePath"),
+          lamp: String(g(a, "IsAttachment")) === "true" }))
+          .filter(a => a.url && extOf(a.orig || a.url) === "pdf" && !SR.test(a.orig) && !SR.test(a.url) && (!JUNK.test(a.orig) || AUDIT.test(a.orig)));
+        if (atts.some(a => a.lamp)) atts = atts.filter(a => a.lamp || AUDIT.test(a.orig));   // ada lampiran isi: surat utama dilewati
+        for (const a of atts)
+          out.push({ url: a.url, tk: code, kind: kind[0], label: kind[2], orig: a.orig, published: g(p, "TglPengumuman") || "" });
       }
       if (reps.length < size || !fresh || seen.size >= (g(d, "ResultCount") || 0)) break;
     }
@@ -155,12 +173,14 @@
 
   function fsItems(tk, p, atts) {
     const xlsx = atts.filter(a => /\.xlsx$/i.test(a.File_Name || "") && /financialstatement/i.test(a.File_Name || ""));
-    const pdfs = atts.filter(a => /\.pdf$/i.test(a.File_Name || "")).sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0));
-    return xlsx.slice(0, 1).concat(pdfs.slice(0, 1)).map(a => {
+    const pdfs = atts.filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || "") && !JUNK.test(a.File_Name || "")).sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0));
+    const main = pdfs.filter(a => !JUNK.test(a.File_Name || ""))[0] || pdfs[0];          // laporan keuangan lengkap
+    const audit = pdfs.filter(a => a !== main && AUDIT.test(a.File_Name || "")).slice(0, 2); // opini auditor terpisah
+    return xlsx.slice(0, 1).concat(main ? [main] : [], audit).map(a => {
       const ext = extOf(a.File_Name);
       const name = ext === "xlsx" && /FinancialStatement-\d{4}-/i.test(a.File_Name) ? safeName(a.File_Name, ext)
         : safeName(tk + "_" + p.label + "_" + a.File_Name, ext);
-      return { url: a.File_Path, name, tk, what: "LK " + p.label };
+      return { url: a.File_Path, name, tk, what: "LK " + p.label, task: ext === "xlsx" ? "fs|" + tk + "|" + p.key : null };
     });
   }
 
@@ -198,7 +218,10 @@
     for (const it of items) {
       if (!busy) break;
       if (saved >= MAX_FILES) { if (!limitNoted) log("Batas " + MAX_FILES + " file per klik tercapai; klik lagi untuk melanjutkan."); limitNoted = true; break; }
-      try { await grab(it.url, it.name); } catch (e) { fail++; log("  ✗ " + it.name + ": " + e.message); }
+      try {
+        await grab(it.url, it.name);
+        if (it.task) { db.tasks[it.task] = Date.now(); save(); }       // laporan keuangan selesai SETELAH Excel terunduh
+      } catch (e) { fail++; log("  ✗ " + it.name + ": " + e.message); }
     }
     return fail;
   }
@@ -211,15 +234,16 @@
         if (!busy) return false;
         const key = "fs|" + tk + "|" + p.key;
         if (db.tasks[key]) continue;                                        // sudah ada / tercatat
-        const fs = fsItems(tk, p, await financialFiles(tk, p));
-        if (fs.some(f => /\.xlsx$/.test(f.name))) db.tasks[key] = Date.now();   // Excel ada: tidak dicek lagi
-        items.push(...fs);
+        items.push(...fsItems(tk, p, await financialFiles(tk, p)));
         if (++n % 10 === 0) log("  ... " + n + " pengecekan");
       }
     save();
     return true;
   }
   const fresh = items => items.filter(it => { try { return it.url && !db.files[idxUrl(it.url)] && !db.names[it.name]; } catch (e) { return false; } });
+  // urutan unduh: Excel laporan keuangan dulu (wajib untuk Bot 2), lalu PDF laporan, lalu dokumen lain
+  const rank = it => it.task ? 0 : it.what ? 1 : 2;
+  const byPriority = items => items.slice().sort((a, b) => rank(a) - rank(b));
 
   async function modeNew() {
     const list = routine(), today = new Date(), from = new Date(today - NEW_DAYS * 864e5);
@@ -230,87 +254,81 @@
     const ps = periodsSince(today.getFullYear() - 1).slice(-2);
     log("Mengecek laporan keuangan " + ps.map(p => p.label).join(" & ") + "...");
     if (!await recentFs(list, ps, items)) return 0;
-    const todo = fresh(items);
+    const todo = byPriority(fresh(items));
     log("Ditemukan " + todo.length + " file baru.");
     return await grabAll(todo);
+  }
+
+  // ------------------------------------------------------------------ per emiten: terbaru -> terlama, baru emiten berikutnya
+  function tasksFor(tk) {
+    const today = new Date(), y0 = today.getFullYear() - BACKFILL_YEARS, out = [];
+    for (const p of periodsSince(y0)) out.push({ key: "fs|" + tk + "|" + p.key, when: p.end, p, tk, t: "fs" });
+    for (let y = y0; y < today.getFullYear(); y++)
+      out.push({ key: "ar|" + tk + "|" + y, when: new Date(Math.min(new Date(y + 1, 3, 30), today)), y, tk, t: "ar" });
+    for (let y = y0; y <= today.getFullYear(); y++)
+      out.push({ key: "ann|" + tk + "|" + y, when: new Date(Math.min(new Date(y, 11, 31), today)), y, tk, t: "ann" });
+    return out.filter(t => !db.tasks[t.key]).sort((a, b) => b.when - a.when);
+  }
+
+  let calls = 0;
+  async function doTask(t) {
+    const today = new Date();
+    calls++;
+    let items = [];
+    if (t.t === "fs") items = fsItems(t.tk, t.p, await financialFiles(t.tk, t.p));
+    else if (t.t === "ar") {
+      const atts = (await financialFiles(t.tk, { year: t.y }, "rda"))
+        .filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || "") && !JUNK.test(a.File_Name || ""))
+        .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
+      const latest = t.y === today.getFullYear() - 1;
+      items = atts.map(a => ({ url: a.File_Path, tk: t.tk,
+        name: docName({ tk: t.tk, label: "Annual Report", year: t.y, orig: a.File_Name }, !latest) }));
+    } else {
+      const end = new Date(Math.min(new Date(t.y, 11, 31), today));
+      const docs = await announcements(t.tk, t.y + "0101", ymd(end), [t.tk]);
+      items = docs.map(d => ({ url: d.url, tk: d.tk, name: docName(d, (today - new Date(d.published || today)) / 864e5 > ARCHIVE_DAYS) }));
+    }
+    const fail = await grabAll(byPriority(fresh(items)));
+    const remaining = fresh(items).length;
+    db.att = db.att || {};
+    if (!remaining || saved < MAX_FILES && (db.att[t.key] = (db.att[t.key] || 0) + 1) >= 3)
+      db.tasks[t.key] = Date.now();            // selesai, atau sudah 3x gagal (dilewati agar tidak macet)
+    save();
+    return fail;
+  }
+
+  async function perEmiten(list, label, onDone) {
+    let fail = 0;
+    calls = 0;
+    for (const tk of list) {
+      let todo = tasksFor(tk);
+      if (!todo.length) { onDone && onDone(tk); continue; }
+      log(tk + ": " + todo.length + " tugas (terbaru → terlama)...");
+      for (const t of todo) {
+        if (!busy || saved >= MAX_FILES || calls >= MAX_CALLS) break;
+        try { fail += await doTask(t); }
+        catch (e) { if (/verifikasi|dihentikan/.test(e.message)) throw e; fail++; log("  ✗ " + t.key + ": " + e.message); }
+      }
+      if (!tasksFor(tk).length) { log("  ✓ " + tk + " lengkap " + BACKFILL_YEARS + " tahun."); onDone && onDone(tk); }
+      if (!busy || saved >= MAX_FILES || calls >= MAX_CALLS) break;
+    }
+    const left = list.reduce((n, tk) => n + tasksFor(tk).length, 0);
+    log(left ? label + ": sisa " + left + " tugas. Klik lagi untuk melanjutkan (lanjut dari emiten terakhir)." : "✅ " + label + " selesai.");
+    return fail;
   }
 
   async function modeBaru() {
     const list = db.baru.filter(t => WL.includes(t));
     if (!list.length) { log("Tidak ada emiten baru. Emiten baru muncul di sini setelah ditambahkan lewat 'Daftar emiten'."); return 0; }
-    const today = new Date(), from = new Date(today - NEW_DAYS * 864e5), lastY = today.getFullYear() - 1;
-    log("Emiten baru (" + list.length + "): " + list.slice(0, 15).join(", ") + (list.length > 15 ? ", ..." : ""));
-    const docs = await announcements("", ymd(from), ymd(today), list);
-    let fail = await grabAll(fresh(docs.map(d => ({ url: d.url, name: docName(d, false), tk: d.tk }))));
-    const ps = periodsSince(lastY).slice(-2);
-    for (const tk of list) {
-      if (!busy || saved >= MAX_FILES) break;
-      const items = [];
-      if (!await recentFs([tk], ps, items)) break;
-      const arKey = "ar|" + tk + "|" + lastY;
-      if (!db.tasks[arKey]) {
-        const atts = (await financialFiles(tk, { year: lastY }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || ""))
-          .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
-        items.push(...atts.map(a => ({ url: a.File_Path, tk, name: docName({ tk, label: "Annual Report", year: lastY, orig: a.File_Name }, false) })));
-        if (atts.length) db.tasks[arKey] = Date.now();
-      }
-      const before = fail;
-      fail += await grabAll(fresh(items));
-      if (fail === before && !fresh(items).length) {                       // emiten ini beres: pindah ke Update rutin
-        db.baru = db.baru.filter(t => t !== tk); save();
-        log("  ✓ " + tk + " selesai, kini ikut Update rutin.");
-      }
-    }
-    log(db.baru.length ? "Sisa " + db.baru.length + " emiten baru; klik 'Emiten baru' lagi untuk melanjutkan." : "✅ Semua emiten baru selesai.");
+    log("Emiten baru (" + list.length + "): satu per satu, semua dokumen " + BACKFILL_YEARS + " tahun dari terbaru ke terlama.");
+    const fail = await perEmiten(list, "Emiten baru", tk => { db.baru = db.baru.filter(t => t !== tk); save(); });
     updateBaruLabel();
     return fail;
   }
 
   async function modeBackfill() {
-    const today = new Date(), y0 = today.getFullYear() - BACKFILL_YEARS;
-    const tasks = [];
-    for (const p of periodsSince(y0).slice(0, -2)) for (const tk of WL) tasks.push({ key: "fs|" + tk + "|" + p.key, when: p.end, p, tk, t: "fs" });
-    for (const tk of WL) {
-      for (let y = y0; y < today.getFullYear(); y++) tasks.push({ key: "ar|" + tk + "|" + y, when: new Date(Math.min(new Date(y + 1, 3, 30), today)), y, tk, t: "ar" });
-      for (let y = y0; y <= today.getFullYear(); y++) tasks.push({ key: "ann|" + tk + "|" + y, when: new Date(Math.min(new Date(y, 11, 31), today)), y, tk, t: "ann" });
-    }
-    const todo = tasks.filter(t => !db.tasks[t.key]).sort((a, b) => b.when - a.when || WL.indexOf(a.tk) - WL.indexOf(b.tk));
-    log("Isi mundur " + BACKFILL_YEARS + " tahun: " + (tasks.length - todo.length) + " selesai, " + todo.length + " sisa.");
-    let calls = 0, fail = 0;
-    for (const t of todo) {
-      if (!busy || saved >= MAX_FILES || calls >= MAX_CALLS) break;
-      calls++;
-      try {
-        let items = [];
-        if (t.t === "fs") items = fsItems(t.tk, t.p, await financialFiles(t.tk, t.p));
-        else if (t.t === "ar") {
-          const atts = (await financialFiles(t.tk, { year: t.y }, "rda")).filter(a => /\.pdf$/i.test(a.File_Name || "") && !SR.test(a.File_Name || ""))
-            .sort((a, b) => (b.File_Size || 0) - (a.File_Size || 0)).slice(0, 5);
-          const latest = t.y === today.getFullYear() - 1;
-          items = atts.map(a => ({ url: a.File_Path, tk: t.tk,
-            name: docName({ tk: t.tk, label: "Annual Report", year: t.y, orig: a.File_Name }, !latest) }));
-        } else {
-          const end = new Date(Math.min(new Date(t.y, 11, 31), today));
-          const docs = await announcements(t.tk, t.y + "0101", ymd(end));
-          items = docs.map(d => {
-            const age = (today - new Date(d.published || today)) / 864e5;
-            return { url: d.url, tk: d.tk, name: docName(d, age > ARCHIVE_DAYS) };
-          });
-        }
-        fail += await grabAll(items);
-        const remaining = items.filter(i => { try { return !db.files[idxUrl(i.url)] && !db.names[i.name]; } catch (e) { return false; } }).length;
-        db.att = db.att || {};
-        if (!remaining || saved < MAX_FILES && (db.att[t.key] = (db.att[t.key] || 0) + 1) >= 3)
-          db.tasks[t.key] = Date.now();        // selesai, atau sudah 3x gagal (dilewati agar tidak macet)
-        save();
-      } catch (e) {
-        if (/verifikasi|dihentikan/.test(e.message)) throw e;
-        fail++; log("  ✗ " + t.key + ": " + e.message);
-      }
-    }
-    const left = tasks.filter(t => !db.tasks[t.key]).length;
-    log(left ? "Sisa " + left + " tugas isi mundur. Klik 'Isi mundur' lagi untuk melanjutkan." : "✅ Isi mundur selesai.");
-    return fail;
+    log("Isi mundur " + BACKFILL_YEARS + " tahun, per emiten (terbaru → terlama), maks. " + MAX_FILES + " file per klik.");
+    return await perEmiten(routine().concat(db.baru.filter(t => WL.includes(t))), "Isi mundur");
   }
 
   async function run(fn) {
@@ -373,7 +391,8 @@
       if (!h.fs.length && !h.ar.length && !h.file.length)
         return log("⚠️ Tidak ada yang terbaca. Salin seluruh sheet 'Per Emiten' (dengan baris judul) atau kolom 'Kunci'.");
       const now = Date.now();
-      h.fs.concat(h.ar).forEach(k => { db.tasks[k] = now; });
+      db.syncKeys = db.syncKeys || {};
+      h.fs.concat(h.ar).forEach(k => { db.tasks[k] = now; db.syncKeys[k] = 1; });
       h.file.forEach(n => { db.names[n] = 1; });
       save(); ed.style.display = "none";
       return log("✅ Riwayat disinkron: " + h.fs.length + " laporan keuangan, " + h.ar.length + " annual report, " +
@@ -403,5 +422,6 @@
         t.filter(k => k.startsWith("fs|")).length + " laporan keuangan, " + t.filter(k => !k.startsWith("fs|")).length +
         " tugas dokumen lain tercatat selesai. Emiten baru menunggu: " + db.baru.length + ". Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ".");
   };
+  if (repaired) log("🔧 Perbaikan: " + repaired + " laporan keuangan yang Excel-nya belum terunduh akan diambil ulang lewat Update rutin / Emiten baru / Isi mundur.");
   log("Siap. Daftar emiten: " + WL.length + (db.wl ? " (diatur sendiri)" : " (bawaan)") + ". Pilih tombol di atas.\nChrome mungkin bertanya 'izinkan unduh banyak file': pilih Izinkan.");
 })();

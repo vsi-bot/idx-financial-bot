@@ -195,6 +195,7 @@ class Out:
 
     def __init__(self, factor):
         self.f, self.cur, self.prior = factor, {}, {}
+        self.names_en = {}                          # label Indonesia -> label Inggris resmi (untuk tabel)
 
     def put(self, key, cur, prior):
         if cur is not None:
@@ -362,6 +363,15 @@ FIN_OPEX_RE = re.compile(r"(salar|employee|personnel|general and administrative|
                          r"other (operating )?expenses|operating expenses|selling expenses|marketing)")
 
 
+def _en_label(en, bucket):
+    """Label Inggris taksonomi IDX dirapikan: 'Income from consumer financing' -> 'Consumer financing income'."""
+    t = re.sub(r"\s+", " ", en.strip())
+    m = re.match(r"(?i)income from (.+)", t)
+    if m and bucket == "revenue" and not re.match(r"(?i)(recovery|gain|loss)", m.group(1)):
+        t = m.group(1) + " income"
+    return t[:1].upper() + t[1:]
+
+
 def _is_financing_entity(meta) -> bool:
     ind = f"{meta.get('industry', '')} {meta.get('subsector', '')}".lower()
     return meta.get("subsector", "").strip().upper().startswith("G2") or "financing" in ind or "pembiayaan" in ind
@@ -400,6 +410,8 @@ def _financing(wb, o: Out, isr, bs):
             else:
                 val = v
             sums[bucket][side] += val
+            if r.get("id") and r.get("en"):
+                o.names_en[r["id"]] = _en_label(r["en"], bucket)
             if bucket == "revenue":
                 getattr(o, side)[f"rev_comp::{r['id'] or r['en']}"] = val * o.f
             elif bucket == "opex":
@@ -626,6 +638,7 @@ def parse(path) -> dict:
         "industry": meta["industry"], "subsector": meta["subsector"], "audit": meta["audit"],
         "fiscal_ok": meta["fiscal_ok"],
         "cur": o.cur, "prior": o.prior, "diag": getattr(o, "diag", None), "cf_lines": cf_lines,
+        "names_en": getattr(o, "names_en", {}),
         # pembanding laba rugi = periode sama tahun lalu; pembanding neraca = akhir tahun lalu
         "prior_is_period": Period(p.year - 1, p.idx).key,
         "prior_bs_period": Period(p.year - 1, 3).key,

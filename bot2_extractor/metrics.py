@@ -255,7 +255,7 @@ def build(store: dict, period: Period) -> dict:
         if fmt == "num":
             g = nm_rules(g, vals, parent, net, always_nm, is_expense(key, label))
         if fmt != "num" and fmt == "pct":
-            vals = [None if v is None else round(v, 4) for v in vals]     # bps dari persentase yang ditampilkan
+            vals = [None if v is None else round(v, 6) for v in vals]     # presisi penuh: narasi membulatkan sekali (hindari 45,545% -> 45,55% -> 45,6%)
         if all(v is None for v in vals):
             if key:
                 m[key] = {"vals": vals, "growth": [None] * 3, "label": label}

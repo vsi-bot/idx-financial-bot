@@ -11,11 +11,13 @@ from urllib.parse import quote
 
 here = Path(__file__).resolve().parent
 wl_path = Path(sys.argv[1]) if len(sys.argv) > 1 else here.parent.parent / "config" / "watchlist.csv"
-tickers = [r["ticker"].strip().upper() for r in csv.DictReader(wl_path.open(encoding="utf-8")) if r.get("ticker", "").strip()]
+rows = [r for r in csv.DictReader(wl_path.open(encoding="utf-8")) if r.get("ticker", "").strip()]
+tickers = [r["ticker"].strip().upper() for r in rows]
+baru = [r["ticker"].strip().upper() for r in rows if (r.get("narasi_mulai") or "").strip()]
 src = (here / "ambil_idx.js").read_text(encoding="utf-8")
 src = src[src.index("(async () =>"):]                          # buang komentar pembuka
 code = "\n".join(line.strip() for line in src.splitlines() if line.strip())
-code = code.replace("__WATCHLIST__", " ".join(tickers))
+code = code.replace("__WATCHLIST__", " ".join(tickers)).replace("__BARU__", " ".join(baru))
 out = "javascript:" + quote(code, safe="")
 (here / "bookmarklet.txt").write_text(out, encoding="utf-8")
-print(f"{len(tickers)} emiten, {len(out):,} karakter -> {here / 'bookmarklet.txt'}")
+print(f"{len(tickers)} emiten ({len(baru)} baru), {len(out):,} karakter -> {here / 'bookmarklet.txt'}")

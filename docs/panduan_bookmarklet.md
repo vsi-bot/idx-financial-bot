@@ -19,13 +19,18 @@ Firefox: klik kanan bilah bookmark → **Add Bookmark…** → isi Name dan URL 
 ## Memakai
 1. Buka **https://www.idx.co.id** seperti biasa. Bila muncul kotak **"Verify you are human"**, klik kotaknya.
 2. Setelah halaman IDX tampil, klik bookmark **Ambil Dokumen IDX**. Panel merah muncul di kanan atas.
-3. Pilih:
-   - **Ambil dokumen baru**: pengumuman 3 hari terakhir (annual report, pubex, presentasi, siaran pers) + laporan
-     keuangan 2 periode terakhir untuk 50 emiten watchlist. Klik pertama ±2 menit; berikutnya lebih cepat karena
-     emiten yang sudah punya Excel tidak dicek lagi.
-   - **Isi mundur (50 file)**: dokumen 5 tahun ke belakang, dari yang terbaru. Klik berulang kali (kapan saja) sampai
-     muncul "✅ Isi mundur selesai".
-   - **Status**: ringkasan yang sudah diambil.
+3. Pilih tugas (satu tugas berjalan pada satu waktu; semua memakai catatan yang sama sehingga tidak bentrok/dobel):
+   - **Update rutin (10 hari)**: emiten terdaftar; pengumuman 10 hari terakhir (annual report, pubex, presentasi,
+     siaran pers) + laporan keuangan 2 periode terakhir. Emiten yang sudah punya Excel tidak dicek lagi.
+   - **Emiten baru (N)**: emiten yang baru masuk daftar (rebalancing). **Satu emiten sampai lengkap dulu**: semua
+     dokumennya 5 tahun dari yang terbaru ke yang terlama, baru pindah ke emiten berikutnya. Emiten yang sudah lengkap
+     otomatis pindah ke Update rutin. Emiten yang ditambahkan lewat **Daftar emiten** otomatis masuk antrean ini.
+   - **Isi mundur (100 file)**: sama (per emiten, terbaru → terlama), untuk semua emiten. Klik berulang; tiap klik
+     melanjutkan dari emiten terakhir.
+   - Lampiran yang tidak penting dilewati: surat pengantar, checklist, surat pernyataan, versi publikasi ringkas, file
+     XBRL/zip, laporan keberlanjutan. Yang diambil: Excel laporan keuangan, PDF laporan keuangan lengkap, **opini/laporan
+     auditor independen** bila diunggah terpisah, annual report, materi pubex/presentasi, siaran pers.
+   - **Status**, **Daftar emiten**, **Sinkron riwayat** (lihat di bawah).
 4. Chrome mungkin bertanya **"Download multiple files?"** → pilih **Allow**.
 5. Seret file dari folder **Download** ke **Google Drive › Inbox** (boleh sekaligus banyak).
 

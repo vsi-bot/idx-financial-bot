@@ -53,4 +53,5 @@ assert row["AR2024"] == "✓" and row["dokumen_pendukung"] == 3, row
 keys = [r[0].value for r in wb["Kunci"].iter_rows(min_row=2)]
 assert "fs|BBCA|2026-tw3" in keys and "ar|BBCA|2024" in keys and "file|BBCA Annual Report FY2024 - AR.pdf" in keys, keys
 assert riwayat.build(st, state, wl) is None                  # baru dibuat: tidak dibuat ulang
+assert riwayat.build(st, state, {"BBCA": {}, "TLKM": {}}) is not None   # watchlist berubah: langsung dibuat ulang
 print("OK riwayat dokumen")

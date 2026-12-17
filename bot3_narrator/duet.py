@@ -32,6 +32,12 @@ def enabled_for(ticker: str, st=None) -> bool:
     t = [str(x).strip().upper() for x in (c.get("tickers") or []) if str(x).strip()]
     if "ALL" in t or ticker.upper() in t:
         return True
+    try:                                           # emiten rilis awal (data lengkap) selalu masuk antrean Duet
+        from core import rilis_lengkap
+        if ticker.upper() in rilis_lengkap.selected(st):
+            return True
+    except Exception:
+        pass
     n = int(c.get("top_mcap") or 0)
     if n <= 0 or st is None:
         return False

@@ -1,7 +1,8 @@
 name: Jadwal (detak jantung 15 menit)
 
 # Jadwal bawaan GitHub (cron) sering telat berjam-jam atau terlewat. Workflow ini menjadi "detak jantung":
-# satu job yang terus berjalan, memicu pipeline TEPAT setiap 15 menit pada jam kerja (07.00 - 17.30 WIB),
+# satu job yang terus berjalan, memicu pipeline TEPAT setiap 15 menit, 24 jam (proses data sepanjang hari;
+# kiriman Discord tetap hanya 07.00 - 17.30 WIB lewat send_window di config/settings.yaml),
 # lalu menyambung dirinya sendiri sebelum batas 6 jam GitHub. Cron per jam di bawah hanya untuk
 # menghidupkan ulang rantai bila sempat putus. Repo publik: menit Actions gratis.
 
@@ -19,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  WINDOW_START: "0700"              # jam kerja (WIB)
-  WINDOW_END: "1730"
+  WINDOW_START: "0000"              # jam proses (WIB): 24 jam. Jam KIRIM Discord diatur send_window (07.00-17.30)
+  WINDOW_END: "2359"
   INTERVAL_MIN: "15"
   MAX_MINUTES: "330"                # 5,5 jam lalu menyambung (batas job GitHub 6 jam)
 

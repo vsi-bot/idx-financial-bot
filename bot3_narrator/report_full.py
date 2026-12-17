@@ -36,6 +36,8 @@ T = {
            "fn_val": "PER menggunakan laba bersih 12 bulan terakhir; PBV menggunakan ekuitas per {d}.",
            "note": "Angka {py} disajikan kembali sesuai laporan keuangan {cy}. Kolom kuartalan dihitung dari selisih "
                    "laporan kumulatif.",
+           "note_nim": " NIM (estimasi) dihitung dari rata-rata aset produktif dan dapat berbeda dengan NIM yang "
+                       "dilaporkan perseroan.",
            "range": "Kisaran 52 minggu", "perf": "Price Performance", "chart_l": ("Saham", "IHSG")},
     "en": {"is": "Income Statement", "bs": "Balance Sheet", "cf": "Cash Flow", "unit": {"IDR": "Rp Billion",
                                                                                         "USD": "US$ Million"},
@@ -45,6 +47,8 @@ T = {
            "fn_val": "PER is based on trailing twelve-month net profit; PBV is based on equity as of {d}.",
            "note": "{py} figures are restated as presented in the {cy} financial statements. Quarterly figures are "
                    "derived from cumulative reports.",
+           "note_nim": " NIM (est.) is calculated on average earning assets and may differ from the NIM reported by "
+                       "the company.",
            "range": "52-week range", "perf": "Price Performance", "chart_l": ("Stock", "JCI")},
 }
 ID_LABEL = {   # label Inggris -> Indonesia untuk versi ID (sisanya memakai label asli laporan)
@@ -179,53 +183,158 @@ def growth_cell(g, kind, lang):
 
 
 # ------------------------------------------------------------------ tabel halaman 2 & 3
+# baris tabel kinerja (halaman 2) per keluarga templat: (kunci, label ID, label EN, gaya)  gaya: b=tebal, s=sub
+IS_KEYS = {
+    "bank": [("core_income", "Pendapatan Bunga", "Interest Income", ""), ("core_cost", "Beban Bunga", "Interest Expense", ""),
+             ("nii", "Pendapatan Bunga Bersih", "Net Interest Income", "b"),
+             ("noncore_income", "Pendapatan Non-Bunga", "Non-Interest Income", ""),
+             ("opex", "Beban Operasional", "Operating Expenses", ""),
+             ("ppop", "Laba Operasional Sebelum Pencadangan", "Pre-Provision Operating Profit", "b"),
+             ("provision", "Beban Pencadangan", "Provision Expenses", ""),
+             ("pbt", "Laba Sebelum Pajak", "Profit Before Tax", "b"), ("tax", "Beban Pajak", "Tax Expense", ""),
+             ("net_profit", "Laba Bersih Atribusi Induk", "Net Profit Attributable to Parent", "b")],
+    "general": [("revenue", "Pendapatan", "Revenue", ""), ("cogs", "Beban Pokok Pendapatan", "Cost of Revenue", ""),
+                ("gross_profit", "Laba Kotor", "Gross Profit", "b"), ("opex", "Beban Usaha", "Operating Expenses", ""),
+                ("operating_profit", "Laba Usaha", "Operating Profit", "b"),
+                ("non_operating", "Pendapatan (Beban) Lain-lain", "Other Income (Expenses)", ""),
+                ("pbt", "Laba Sebelum Pajak", "Profit Before Tax", "b"), ("tax", "Beban Pajak", "Tax Expense", ""),
+                ("net_profit", "Laba Bersih Atribusi Induk", "Net Profit Attributable to Parent", "b")],
+    "financing": [("revenue", "Pendapatan", "Revenue", ""),
+                  ("core_cost", "Beban Bunga & Keuangan", "Interest & Finance Costs", ""),
+                  ("net_revenue", "Pendapatan Bersih", "Net Revenue", "b"), ("opex", "Beban Operasional", "Operating Expenses", ""),
+                  ("provision", "Beban Penurunan Nilai", "Provision for Impairment", ""),
+                  ("pbt", "Laba Sebelum Pajak", "Profit Before Tax", "b"), ("tax", "Beban Pajak", "Tax Expense", ""),
+                  ("net_profit", "Laba Bersih Atribusi Induk", "Net Profit Attributable to Parent", "b")],
+}
+BS_KEYS = {
+    "bank": [("bs_loans", "Kredit", "Loans", ""), ("bs_deposits", "Dana Pihak Ketiga", "Customer Deposits", ""),
+             ("dep_current", "Giro", "Current Accounts", "s"), ("dep_savings", "Tabungan", "Savings Accounts", "s"),
+             ("dep_time", "Deposito", "Time Deposits", "s"), ("bs_total_assets", "Total Aset", "Total Assets", "b"),
+             ("bs_equity_parent", "Ekuitas Atribusi Induk", "Equity Attributable to Parent", "")],
+    "general": [("bs_cash", "Kas & Setara Kas", "Cash & Equivalents", ""),
+                ("bs_cur_assets", "Aset Lancar", "Current Assets", ""), ("bs_total_assets", "Total Aset", "Total Assets", "b"),
+                ("bs_debt", "Utang Berbunga", "Interest-Bearing Debt", ""),
+                ("bs_total_liab", "Total Liabilitas", "Total Liabilities", ""),
+                ("bs_equity_parent", "Ekuitas Atribusi Induk", "Equity Attributable to Parent", "")],
+}
+BS_KEYS["financing"] = BS_KEYS["general"]
+# rasio: (kunci, label ID, label EN, format)  format: pct | x | d (hari)
+RATIO_KEYS = {
+    "bank": [("r_cir", "Cost to Income Ratio", "Cost to Income Ratio", "pct"),
+             ("r_coc", "Cost of Credit (disetahunkan)", "Cost of Credit (annualized)", "pct2"),
+             ("r_nim", "NIM (estimasi)", "NIM (est.)", "pct"), ("r_roe", "ROE (disetahunkan)", "ROE (annualized)", "pct"),
+             ("r_casa", "Rasio CASA", "CASA Ratio", "pct"), ("r_ldr", "LDR", "LDR", "pct"), ("r_fdr", "FDR", "FDR", "pct")],
+    "general": [("r_gross_profit", "Marjin Laba Kotor", "Gross Margin", "pct"),
+                ("r_operating_profit", "Marjin Laba Usaha", "Operating Margin", "pct"),
+                ("r_net_profit", "Marjin Laba Bersih", "Net Margin", "pct"), ("r_roe", "ROE (disetahunkan)", "ROE (annualized)", "pct"),
+                ("r_nde", "Net Debt to Equity", "Net Debt to Equity", "x"),
+                ("r_icr", "Interest Coverage Ratio", "Interest Coverage Ratio", "x")],
+    "financing": [("r_cir", "Cost to Income Ratio", "Cost to Income Ratio", "pct"),
+                  ("r_pbt_margin", "Marjin Laba Sebelum Pajak", "Pretax Margin", "pct"),
+                  ("r_net_profit", "Marjin Laba Bersih", "Net Margin", "pct"), ("r_roe", "ROE (disetahunkan)", "ROE (annualized)", "pct"),
+                  ("r_icr", "Interest Coverage Ratio", "Interest Coverage Ratio", "x"),
+                  ("r_nde", "Net Debt to Equity", "Net Debt to Equity", "x")],
+}
+COST = {"core_cost", "cogs", "opex", "provision", "tax"}
+RATIO_HEAD = {"id": "Rasio Utama", "en": "Key Ratios"}
+
+
+def _family(table, data):
+    t = data.get("template") or table.get("template") or ""
+    return "bank" if t.startswith("bank") else ("financing" if t == "financing" else "general")
+
+
 def perf_table(table, data, P, lang, flags=()):
+    """Tabel halaman 2 (format contoh yang disetujui): laba rugi kumulatif + kuartalan, neraca YtD/QoQ, rasio utama.
+    Angka 1 desimal, beban dalam kurung, pertumbuhan hijau bila naik dan merah bila turun."""
     from core.fmt import unit_info
     cur = data.get("currency", "IDR")
     div = unit_info(cur)[0]
-    dec = 0 if cur == "IDR" else 1
-    v = table["view"]
+    fam = _family(table, data)
+    m = table["m"]
     q_ok = bool(table.get("q_available"))
-    c = v["cols"]
-    prev = P.prev() if hasattr(P, "prev") else None
-    is_h = [c[0], c[1], "YoY"] + ([c[2], c[3], "QoQ"] if q_ok else [])
-    pm = QMON[prev.idx] + "-" + str(prev.yy) if prev else ""
-    bs_h = [f"Dec-{int(P.yy) - 1:02d}", f"{QMON[P.idx]}-{P.yy}", "YtD"] + (
-        [pm, f"{QMON[P.idx]}-{P.yy}", "QoQ"] if q_ok else [])
     unit = T[lang]["unit"].get(cur, cur)
-    out, sec, n_rows = ['<table class="t">'], None, 0
-    for r in v["rows"]:
-        if r.get("kind") == "sec":
-            lab = r["label_en"].lower()
-            sec = "val" if lab.startswith("valuation") else "bs" if lab.startswith("balance") else \
-                "cf" if lab.startswith("cash") else "is"
-            if sec == "val":
-                continue
-            heads = bs_h if sec == "bs" else is_h
-            out.append(f'<tr class="h"><th>{T[lang][sec]} ({unit})</th>' + "".join(f"<th>{h}</th>" for h in heads)
-                       + "</tr>")
+    li = 1 if lang == "en" else 0
+    py, prev = P.same_last_year(), P.prev()
+    pm = f"{QMON[prev.idx]}-{prev.yy}"
+    is_h = [py.cum_label, P.cum_label, "YoY"] + ([py.q_label, prev.q_label, P.q_label, "QoQ"] if q_ok else [])
+    ncol = len(is_h)
+    out, n = ['<table class="t">'], 0
+
+    def hide(lab_id, lab_en):
+        return lab_id in flags or lab_en in flags
+
+    def head(title, heads):
+        return f'<tr class="h"><th>{title}</th>' + "".join(f"<th>{h}</th>" for h in heads) + "</tr>"
+
+    # laba rugi
+    out.append(head(f"{T[lang]['is']} ({unit})", is_h))
+    for row in IS_KEYS[fam]:
+        k, style = row[0], row[3]
+        e = m.get(k)
+        if not isinstance(e, dict) or e.get("vals", [None, None])[1] is None or hide(row[1], row[2]):
             continue
-        if sec == "val" or r.get("fmt") == "x":
-            continue
-        if r.get("label_en") in flags or r.get("label") in flags:
-            continue                                  # angka yang ditandai janggal tidak ditampilkan
-        txt = r["label_en"] if lang == "en" else (r["label"] if r.get("label") and r["label"] != r["label_en"]
-                                                  else ID_LABEL.get(r["label_en"], r["label_en"]))
-        kind = r.get("fmt")
-        vals = r["vals"]
-        if kind == "pct":
-            cells = [pctf(x, lang, 1) if x is not None else "-" for x in vals]
-        else:
-            cells = [num(x / div, lang, dec) if x is not None else "-" for x in vals]
-        g = (r.get("growth") or [None, None]) + [None, None]
-        row = [f"<td>{cells[0]}</td><td>{cells[1]}</td>", growth_cell(g[0], kind, lang)]
+        v, g = e["vals"], (e.get("growth") or []) + [None] * 3
+        sg = -1 if k in COST else 1
+        f = lambda x: "-" if x is None else num(sg * abs(x) / div if sg < 0 else x / div, lang, 1)
+        cells = [f"<td>{f(v[0])}</td><td>{f(v[1])}</td>", growth_cell(g[0], "num", lang)]
         if q_ok:
-            row += [f"<td>{cells[2]}</td><td>{cells[3]}</td>", growth_cell(g[1], kind, lang)]
-        cls = "sub" if r.get("kind") == "comp" else "b" if r.get("kind") == "total" else ""
-        out.append(f'<tr class="{cls}"><td>{html.escape(txt)}</td>{"".join(row)}</tr>')
-        n_rows += 1
+            cells += [f"<td>{f(v[2])}</td><td>{f(v[3])}</td><td>{f(v[4])}</td>", growth_cell(g[1], "num", lang)]
+        out.append(f'<tr class="{style}"><td>{html.escape(row[1 + li])}</td>{"".join(cells)}</tr>')
+        n += 1
+    # neraca: Des tahun lalu, akhir periode, YtD | (kosong), akhir kuartal lalu, akhir periode, QoQ
+    per = data.get("periods", {})
+
+    def bs(pk, side, k):
+        return ((per.get(pk) or {}).get(side) or {}).get(k)
+
+    fy = f"{P.year - 1}-audit"
+    bs_h = [f"Dec-{int(P.yy) - 1:02d}", f"{QMON[P.idx]}-{P.yy}", "YtD"] + (
+        ["", pm, f"{QMON[P.idx]}-{P.yy}", "QoQ"] if q_ok else [])
+    rows = []
+    for row in BS_KEYS[fam]:
+        k = row[0]
+        c = bs(P.key, "cur", k)
+        if c is None or hide(row[1], row[2]):
+            continue
+        d0 = bs(fy, "cur", k)
+        d0 = bs(P.key, "prior", k) if d0 is None else d0
+        p0 = bs(prev.key, "cur", k) if prev.year == P.year else d0
+        rows.append((row, d0, c, p0))
+    if rows:
+        out.append(head(f"{T[lang]['bs']} ({unit})", bs_h + [""] * (ncol - len(bs_h))))
+        for row, d0, c, p0 in rows:
+            gy = None if not d0 else c / d0 - 1
+            gq = None if not p0 else c / p0 - 1
+            f = lambda x: "-" if x is None else num(x / div, lang, 1)
+            cells = [f"<td>{f(d0)}</td><td>{f(c)}</td>", growth_cell(gy, "num", lang)]
+            if q_ok:
+                cells += [f"<td></td><td>{f(p0)}</td><td>{f(c)}</td>", growth_cell(gq, "num", lang)]
+            cls = {"s": "sub", "b": "b"}.get(row[3], "")
+            out.append(f'<tr class="{cls}"><td>{html.escape(row[1 + li])}</td>{"".join(cells)}</tr>')
+            n += 1
+    # rasio utama
+    rrows = []
+    for k, lid, len_, fmt in RATIO_KEYS[fam]:
+        e = m.get(k)
+        if isinstance(e, dict) and e.get("vals") and e["vals"][1] is not None and not hide(lid, len_):
+            rrows.append((lid, len_, fmt, e["vals"]))
+    if rrows:
+        out.append(head(RATIO_HEAD[lang], is_h[:2] + [""] + (is_h[3:6] + [""] if q_ok else [])))
+        for lid, len_, fmt, v in rrows:
+            def f(x):
+                if x is None:
+                    return "-"
+                if fmt == "x":
+                    return num(x, lang, 2) + "x"
+                return pctf(x, lang, 2 if fmt == "pct2" else 1)
+            cells = [f"<td>{f(v[0])}</td><td>{f(v[1])}</td><td></td>"]
+            if q_ok:
+                cells += [f"<td>{f(v[2])}</td><td>{f(v[3])}</td><td>{f(v[4])}</td><td></td>"]
+            out.append(f'<tr><td>{html.escape(lid if lang == "id" else len_)}</td>{"".join(cells)}</tr>')
+            n += 1
     out.append("</table>")
-    return "".join(out), n_rows
+    return "".join(out), n
 
 
 def three_table(data, P, lang):
@@ -233,7 +342,7 @@ def three_table(data, P, lang):
     from core.fmt import unit_info
     st3 = statements.build(data, P)
     div = unit_info(st3["currency"])[0]
-    dec = 0 if st3["currency"] == "IDR" else 1
+    dec = 1
     unit = T[lang]["unit"].get(st3["currency"], st3["currency"])
     key = {"Income Statement": "is", "Balance Sheet": "bs", "Cash Flow Statement": "cf"}
     out, n = [], 0
@@ -270,6 +379,7 @@ def _title_fallback(table, P, lang):
 
 def _md(text):
     t = html.escape(text)
+    t = re.sub(r"&lt;(/?)(b|i)&gt;", r"<\1\2>", t)        # tebal/miring dari narasi analis tetap berlaku
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     return re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", t)
 
@@ -347,7 +457,7 @@ def _bot_sections_en(table, data, P):
     return out
 
 
-def narrative(st, data, P, table, lang):
+def narrative(st, data, P, table, lang, allow_fallback=True):
     """(judul, [(subjudul, isi_html)], [catatan kaki], sumber) — Duet bila lolos, selain itu versi bot."""
     from bot3_narrator import duet
     kode = data["ticker"]
@@ -371,6 +481,8 @@ def narrative(st, data, P, table, lang):
             pelacak.save(st, d)
     except Exception as e:
         log.info("%s %s: narasi Duet tidak dipakai: %s", kode, P.label, e)
+    if not allow_fallback:
+        return None
     title = _title_fallback(table, P, lang)
     if lang == "id":
         from bot3_narrator import narrative as nar
@@ -471,8 +583,8 @@ table.t tr.sub td:first-child {{ padding-left: 4.5mm }}
 table.t td {{ border-bottom: .3pt solid #D9D9D9 }}
 .dense table.t td, .dense table.t th {{ padding-top: .45mm; padding-bottom: .45mm }}
 .dense2 table.t {{ font-size: 7.3pt }}
-.src {{ left: 103mm; top: 248.7mm; width: 79.7mm; height: 6mm; text-align: right; font-size: 8pt; font-style: italic }}
-.note {{ left: 8.7mm; top: 255mm; width: 173.1mm; font-size: 6.5pt; color: #404040 }}
+.tsrc {{ margin-top: -1.6mm; padding-right: 1mm; text-align: right; font-size: 8pt; font-style: italic }}
+.tnote {{ margin-top: 1.2mm; font-size: 6.5pt; color: #404040; line-height: 1.3 }}
 """
 
 
@@ -564,14 +676,14 @@ def build_html(data, P, table, info, nar, lang, logo_path=None, flags=()):
     pt, n2 = perf_table(table, data, P, lang, flags)
     src = t["src"].format(k=kode)
     py = P.same_last_year().cum_label
+    note = t["note"].format(py=py, cy=P.cum_label) + (t["note_nim"] if _family(table, data) == "bank" else "")
+    # sumber & catatan menempel tepat di bawah tabel, rata kanan sejajar tepi kanan tabel
     p2 = ('<div class="page">' + _chrome(2, img) + bar(f"{t['p2']} – {company} ({kode})") +
-          f'<div class="abs tbl">{pt}</div>'
-          f'<div class="abs src">{src}</div><div class="abs note">'
-          f'{html.escape(t["note"].format(py=py, cy=P.cum_label))}</div></div>')
+          f'<div class="abs tbl">{pt}<div class="tsrc">{html.escape(src)}</div>'
+          f'<div class="tnote">{html.escape(note)}</div></div></div>')
     tt, n3 = three_table(data, P, lang)
     p3 = ('<div class="page">' + _chrome(3, img) + bar(f"{t['p3']} – {company} ({kode})") +
-          f'<div class="abs tbl">{tt}</div>'
-          f'<div class="abs src">{src}</div></div>')
+          f'<div class="abs tbl">{tt}<div class="tsrc">{html.escape(src)}</div></div></div>')
     return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{kode} {P.cum_label}</title>'
             f'<style>{css()}</style></head><body>{p1}{p2}{p3}</body></html>')
 
@@ -582,7 +694,7 @@ FIT_JS = """() => {
   while (b.scrollHeight > b.clientHeight + 1 && fs > 7.0) { fs -= 0.1; b.style.fontSize = fs + 'pt'; }
   let ts = 14;
   while (ih.scrollWidth > ih.clientWidth + 1 && ts > 11) { ts -= 0.5; ih.style.fontSize = ts + 'pt'; }
-  const mm = 96 / 25.4, limit = 247.5 * mm;            // tabel tidak boleh menabrak baris sumber
+  const mm = 96 / 25.4, limit = 264 * mm;              // tabel + sumber + catatan tidak boleh menabrak footer
   let tfs = [];
   document.querySelectorAll('.tbl').forEach(t => {
     let f = parseFloat(getComputedStyle(t.querySelector('table')).fontSize) * 0.75;
@@ -850,7 +962,19 @@ def build(st, data, P, table, lang: str, fmt: str = "pdf") -> tuple[Path, str]:
             log.info("%s: logo tidak terunduh: %s", kode, e)
             logo = None
     flags = set(duet.flags_for(st, kode, P))
-    nar = narrative(st, data, P, table, lang)
+    need_duet = cfg.SETTINGS.get("commands", {}).get("require_duet", True)
+    nar = narrative(st, data, P, table, lang, allow_fallback=not need_duet)
+    if nar is None:                               # versi analis belum ada: masukkan ke antrean, laporan belum dikirim
+        try:
+            from bot3_narrator import narrative as nar_mod
+            from core import docs
+            data.setdefault("docs", {"facts": docs.load_facts(st, kode, P)})
+            title, paras, _ = nar_mod.build(table, data)
+            duet.queue(st, data, P, table, paras, title)
+        except Exception as e:
+            log.warning("%s %s: paket antrean gagal dibuat: %s", kode, P.label, e)
+        raise ValueError(f"laporan lengkap {kode} {P.label} masih disusun. Silakan minta lagi nanti "
+                         "(format Excel bisa diminta sekarang lewat /excel).")
     base = f"{kode} {P.cum_label} " + ("Laporan Lengkap" if lang == "id" else "Full Report")
     out = cfg.WORK_DIR / (base + (".docx" if fmt == "docx" else ".pdf"))
     out.parent.mkdir(parents=True, exist_ok=True)

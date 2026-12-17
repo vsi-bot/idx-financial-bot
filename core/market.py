@@ -133,6 +133,14 @@ def _available_period(store, day: str):
     best = None
     for pk, e in store.get("periods", {}).items():
         rel = e.get("release_date")
+        if not rel:                               # tanggal rilis tidak tercatat: anggap terbit pada batas waktu OJK
+            try:                                  # (kuartalan 1 bulan, tahunan teraudit 3 bulan setelah akhir periode)
+                from datetime import timedelta
+                from core.periods import Period
+                pp = Period.parse_key(pk)
+                rel = (pp.end_date + timedelta(days=90 if pp.idx == 3 else 30)).isoformat()
+            except Exception:
+                rel = None
         eq = (e.get("cur") or {}).get("bs_equity_parent") or (e.get("cur") or {}).get("bs_equity")
         if not rel or rel > day or not eq:
             continue

@@ -179,6 +179,14 @@ commands:
   full_report: true          # /pdf dan /word = laporan lengkap (false = format lama tabel + highlight)
   require_duet: true         # laporan lengkap hanya dikirim bila narasi versi analis (Claude Duet) sudah lolos pemeriksaan
 
+rilis_lengkap:
+  # Emiten dengan narasi_mulai (mis. FY26) yang data narrate_from-nya (3Q26) dan ekstrak dokumen pendukungnya
+  # (JSON Gemini) sudah lengkap boleh dirilis lebih awal. Dipilih otomatis, kapitalisasi pasar terbesar dulu.
+  enabled: true
+  max_emiten: 10
+  min_fakta: 3                # minimal fakta dokumen pendukung terverifikasi untuk tahun periode itu
+  interval_menit: 60          # seleksi diulang paling sering tiap 60 menit sampai kuota terisi
+
 claude_duet:
   # Laporan lengkap (/pdf, /word): narasi ditulis Claude Duet lewat _Sistem/_ClaudeDuet (antrean -> hasil).
   # tickers: [] = mati; [ALL] = semua; ["BBCA", "BBRI"] = emiten tertentu.

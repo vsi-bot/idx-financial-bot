@@ -38,6 +38,9 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
     wl = watchlist().get(ticker, {})
     start = Period.parse_label(cfg.DATA["narrate_from"])
     own = str(wl.get("narasi_mulai") or "").strip()   # kolom watchlist: narasi emiten ini mulai periode tsb (mis. FY26)
+    from core import rilis_lengkap
+    if own and ticker.upper() in rilis_lengkap.selected(st):
+        own = ""                                   # data sudah lengkap: dirilis mulai narrate_from (mis. 3Q26)
     if own:
         try:
             start = Period.parse_label(own)

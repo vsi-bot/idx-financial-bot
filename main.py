@@ -53,6 +53,15 @@ def cmd_collect(args):
     except Exception as e:
         print("Pelacak Masalah dilewati:", e)
     extra = {t.strip().upper() for t in (args.extra or "").split(",") if t.strip()}
+    try:                                          # rilis awal emiten yang datanya sudah lengkap
+        from core import rilis_lengkap
+        from core.storage import get_storage
+        siap = rilis_lengkap.refresh(get_storage())
+        if siap:
+            print("Rilis lengkap (data & dokumen pendukung siap):", siap)
+        extra |= set(siap)
+    except Exception as e:
+        print("Rilis lengkap dilewati:", e)
     tickers = sorted(changed | extra)
     print("Emiten untuk diproses:", tickers or "(tidak ada)")
     gh_output("tickers", json.dumps(tickers))

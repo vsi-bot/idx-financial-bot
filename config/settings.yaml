@@ -177,6 +177,7 @@ claude_manual:
 
 commands:
   full_report: true          # /pdf dan /word = laporan lengkap (false = format lama tabel + highlight)
+  require_duet: true         # laporan lengkap hanya dikirim bila narasi versi analis (Claude Duet) sudah lolos pemeriksaan
 
 claude_duet:
   # Laporan lengkap (/pdf, /word): narasi ditulis Claude Duet lewat _Sistem/_ClaudeDuet (antrean -> hasil).

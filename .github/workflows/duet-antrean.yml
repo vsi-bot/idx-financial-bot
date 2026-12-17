@@ -1,0 +1,45 @@
+name: Lepas emiten ke antrean Claude Duet
+
+# Memilih emiten yang datanya sudah lengkap (laporan terbaru lolos validasi + fakta dokumen pendukung dari Gemini)
+# lalu menulis paket JSON ke _Sistem/_ClaudeDuet/antrean. Hasil pemilihan tertulis di log dan di
+# _Sistem/_ClaudeDuet/rilis_terakhir.json.
+on:
+  workflow_dispatch:
+    inputs:
+      jumlah:
+        description: "Jumlah emiten maksimal"
+        required: false
+        default: "10"
+      tickers:
+        description: "Kode emiten (koma). Kosong = pilih otomatis, kapitalisasi terbesar dulu"
+        required: false
+        default: ""
+      min_fakta:
+        description: "Minimal fakta dokumen pendukung per emiten"
+        required: false
+        default: "5"
+
+concurrency:
+  group: idx-financial-bot
+  cancel-in-progress: false
+
+jobs:
+  antrean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      MARKET_FOLDER_ID: ${{ secrets.MARKET_FOLDER_ID }}
+      DISCORD_WEBHOOK_URL: ""
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python main.py duet-antrean --jumlah "${{ inputs.jumlah }}" --tickers "${{ inputs.tickers }}" --min-fakta "${{ inputs.min_fakta }}"

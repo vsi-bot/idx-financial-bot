@@ -125,6 +125,67 @@ def cmd_pratinjau(args):
             print(f"{tk} {P.label}: pratinjau dibuat; fakta dokumen dipakai: {len(data['docs']['facts'])}; pemeriksa: {bad or 'lolos'}")
 
 
+def cmd_duet_antrean(args):
+    """Lepas emiten yang datanya sudah lengkap ke antrean Claude Duet (paket JSON berisi tabel, tiga laporan,
+    data saham, dan fakta hasil ekstrak Gemini yang sudah diverifikasi)."""
+    from bot2_extractor import metrics, store
+    from bot3_narrator import duet, narrative
+    from core import docs, market
+    from core.periods import Period
+    from core.storage import get_storage
+    from core.sysfiles import watchlist
+    st = get_storage()
+    mc = market.load_cache(st)
+    want = [t.strip().upper() for t in (args.tickers or "").split(",") if t.strip()]
+    pool = want or sorted(watchlist().keys())
+    cap = {}
+    for code, days in (mc.get("px") or {}).items():
+        if days:
+            last = days[max(days)]
+            if isinstance(last, (list, tuple)) and len(last) > 1 and last[0] and last[1]:
+                cap[code] = last[0] * last[1]
+    if not want:                                  # urut kapitalisasi pasar terbesar dulu
+        pool.sort(key=lambda t: -cap.get(t, 0))
+    rows, chosen = [], []
+    latest_all = None
+    for tk in pool:
+        if len(chosen) >= args.jumlah:
+            break
+        try:
+            data = store.load(tk)
+            if not data.get("periods"):
+                rows.append((tk, "-", "data laporan belum ada", 0))
+                continue
+            P = Period.parse_key(sorted(data["periods"])[-1])
+            latest_all = latest_all or P
+            if not want and P.key < latest_all.key:
+                rows.append((tk, P.label, f"laporan terbaru belum {latest_all.label}", 0))
+                continue
+            table = metrics.build(data, P)
+            if table.get("status") not in ("PASS", "WARN"):
+                rows.append((tk, P.label, f"validasi tabel {table.get('status')}", 0))
+                continue
+            facts = docs.load_facts(st, tk, P) or []
+            if len(facts) < args.min_fakta:
+                rows.append((tk, P.label, f"fakta dokumen pendukung baru {len(facts)} (min. {args.min_fakta})",
+                             len(facts)))
+                continue
+            market.attach(data, mc)
+            data["docs"] = {"facts": facts}
+            title, paras, _ = narrative.build(table, data)
+            duet.queue(st, data, P, table, paras, title)
+            chosen.append(tk)
+            rows.append((tk, P.label, "DILEPAS ke antrean", len(facts)))
+        except Exception as e:
+            rows.append((tk, "-", f"gagal: {type(e).__name__}: {str(e)[:120]}", 0))
+    print("\n=== Antrean Claude Duet ===")
+    for tk, per, why, nf in rows:
+        print(f"{tk:6} {per:6} fakta={nf:3}  {why}")
+    print(f"\nDilepas: {len(chosen)} emiten -> {', '.join(chosen) or '-'}")
+    st.write_json(duet.DIR, "rilis_terakhir.json", {"dilepas": chosen, "rincian": rows})
+    return chosen
+
+
 def cmd_send(args=None):
     """Bot 3 tahap akhir: kirim antrean ke Discord berurutan per emiten."""
     from bot3_narrator import narrator
@@ -155,6 +216,10 @@ def main():
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
     e.add_argument("--max", type=int, default=30)
     e.add_argument("--paksa", default="", help="kode emiten (koma): ekstrak juga dokumen yang dilewati")
+    da = sub.add_parser("duet-antrean", help="lepas emiten yang datanya lengkap ke antrean Claude Duet")
+    da.add_argument("--jumlah", type=int, default=10)
+    da.add_argument("--tickers", default="", help="kosong = pilih otomatis (kapitalisasi terbesar yang lengkap)")
+    da.add_argument("--min-fakta", dest="min_fakta", type=int, default=5)
     r = sub.add_parser("run-all")
     r.add_argument("--no-scrape", action="store_true")
     r.add_argument("--force", action="store_true")
@@ -194,6 +259,8 @@ def main():
                         if ws.title in ("1000000m", "3311000m", "3210000m"):
                             for i, row in enumerate(ws.iter_rows(min_row=1, max_row=14, max_col=6, values_only=True)):
                                 print("    ROW", i + 1, [str(c)[:40] if c is not None else None for c in row])
+        elif args.cmd == "duet-antrean":
+            cmd_duet_antrean(args)
         elif args.cmd == "perintah":
             from bot3_narrator import commands
             commands.run_from_env()

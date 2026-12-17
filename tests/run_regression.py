@@ -76,6 +76,31 @@ def main():
             for ch in t.get("checks", []):
                 print(f"    [{ch['status']}] {ch['name']}: {ch.get('detail', '')}")
         print(f"{'PASS' if passed else 'FAIL'} {tk} {label} {key}[{col}] = {got} (harapan {exp}) | validasi: {t['status']}")
+    # laporan lengkap: tiga laporan seimbang, paket Duet & pemeriksa angka, HTML laporan terbentuk
+    from bot2_extractor import statements
+    from bot3_narrator import duet, report_full
+    for tk in tickers:
+        data = store.load(tk)
+        if not data.get("periods"):
+            continue
+        P = Period.parse_key(sorted(data["periods"])[-1])
+        t = metrics.build(data, P)
+        st3 = statements.build(data, P)
+        okb = all(c["ok"] for c in st3["checks"]) and bool(st3["sections"])
+        pkg = duet.build_package(data, P, t, {}, [], [])
+        np_ = next((r for r in pkg["tabel"] if r.get("k") == "net_profit"), None)
+        fake = {"id": {"judul": "Kinerja Emiten Bergerak Sesuai Laporan Terbaru",
+                       "poin": [{"judul": "Laba", "isi": "Laba naik 987,6% menjadi Rp123.456 triliun."}],
+                       "catatan_kaki": []},
+                "en": {"judul": "Earnings Move in Line With Report", "poin": [{"judul": "x", "isi": "AI says BUY"}],
+                       "catatan_kaki": []}}
+        okc = len(duet.check(fake, pkg)) >= 3 and np_ is not None
+        html_ = report_full.build_html(data, P, t, {}, ("Judul Uji Coba Laporan Lengkap Emiten", [], [], "bot"), "en")
+        okh = "Performance Summary" in html_ and "Financial Summary" in html_
+        for name, passed in (("3-statement seimbang", okb), ("pemeriksa narasi Duet", okc), ("HTML laporan", okh)):
+            ok += passed
+            bad += not passed
+            print(f"{'PASS' if passed else 'FAIL'} {tk} {P.label} {name}")
     print(f"\nHasil: {ok} lolos, {bad} gagal")
     sys.exit(1 if bad else 0)
 

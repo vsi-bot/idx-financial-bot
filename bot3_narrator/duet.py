@@ -1,0 +1,359 @@
+"""Jembatan bot <-> Claude Duet lewat folder Drive `_Sistem/_ClaudeDuet`.
+
+  antrean/KODE_PERIODE.json   paket bahan ringkas dari bot (angka, fakta terverifikasi, slot alasan, aturan)
+  hasil/KODE_PERIODE.json     narasi Duet (ID & EN) -> diperiksa bot sebelum dipakai
+  evaluasi/*.json             masukan Duet untuk bot -> Pelacak Masalah (+ tindakan otomatis yang aman)
+
+Claude Duet HANYA menulis narasi. Semua angka di narasi wajib berasal dari paket (toleransi 5%); alasan dari luar
+laporan keuangan wajib bernomor catatan kaki. Narasi yang tidak lolos tidak dipakai (laporan memakai versi bot)
+dan dicatat di Pelacak Masalah.
+"""
+import hashlib
+import json
+import logging
+import re
+from datetime import datetime, timezone
+
+from core import config as cfg
+
+log = logging.getLogger(__name__)
+DIR = f"{cfg.FOLDERS['system']}/_ClaudeDuet"
+VERSION = 1
+TOL = 0.05                 # toleransi nominal (aturan 5%)
+BANNED = re.compile(r"\b(AI|A\.I\.|Claude|ChatGPT|Gemini|kecerdasan buatan|artificial intelligence|otomatis|"
+                    r"automatically generated|rekomendasi|recommendation|target harga|target price|BUY|SELL|HOLD)\b",
+                    re.I)
+SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+MARK_RE = re.compile(f"([{SUP}]+)⁾")
+
+
+def enabled_for(ticker: str, st=None) -> bool:
+    c = cfg.SETTINGS.get("claude_duet", {}) or {}
+    t = [str(x).strip().upper() for x in (c.get("tickers") or []) if str(x).strip()]
+    if "ALL" in t or ticker.upper() in t:
+        return True
+    n = int(c.get("top_mcap") or 0)
+    if n <= 0 or st is None:
+        return False
+    return ticker.upper() in top_by_mcap(st, n)
+
+
+_TOP = {}
+
+
+def top_by_mcap(st, n: int) -> set:
+    """N emiten watchlist dengan kapitalisasi pasar terbesar (harga terakhir x saham tercatat)."""
+    if n in _TOP:
+        return _TOP[n]
+    try:
+        from core import market
+        mc = market.load_cache(st)
+        caps = {}
+        for code, days in (mc.get("px") or {}).items():
+            if days:
+                last = days[max(days)]
+                if isinstance(last, (list, tuple)) and len(last) > 1 and last[0] and last[1]:
+                    caps[code] = last[0] * last[1]
+        _TOP[n] = set(sorted(caps, key=caps.get, reverse=True)[:n])
+    except Exception as e:
+        log.info("top_mcap tidak terhitung: %s", e)
+        _TOP[n] = set()
+    return _TOP[n]
+
+
+def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
+    """Siapkan paket bahan untuk Duet (dipanggil setelah rilis tabel). Gagal = dicatat, rilis tetap jalan."""
+    from core import docs, market, stockdata
+    facts = docs.load_facts(st, data["ticker"], P) or []
+    try:
+        info = stockdata.info(data, stockdata.load(st), market.load_cache(st))
+    except Exception as e:
+        log.info("%s: stock info belum lengkap: %s", data["ticker"], e)
+        info = {}
+    hl = [title] + [p for p in paras if p and not p.startswith("**Perlu")]
+    pkg = build_package(data, P, table, info, facts, hl)
+    return write_package(st, pkg)
+
+
+def key(kode, P):
+    return f"{kode}_{P.label}"
+
+
+# ------------------------------------------------------------------ paket bahan
+def _round(v, nd=4):
+    return None if v is None else (round(v, nd) if isinstance(v, float) else v)
+
+
+def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight: list) -> dict:
+    """Paket ringkas (hemat token): angka dalam satuan tampilan, pertumbuhan dalam %, fakta terverifikasi bernomor."""
+    from bot2_extractor import statements
+    from core.fmt import unit_info, unit_header
+    cur = data.get("currency", "IDR")
+    div = unit_info(cur)[0]
+    v = table["view"]
+    rows = []
+    for r in v["rows"]:
+        if r.get("kind") == "sec":
+            rows.append({"bagian": r["label_en"]})
+            continue
+        if r.get("fmt") == "x":
+            continue
+        scale = 100 if r.get("fmt") == "pct" else 1 / div
+        rows.append({"k": r.get("key"), "pos": r["label_en"],
+                     "nilai": [None if x is None else round(x * scale, 2) for x in r["vals"]],
+                     "tumbuh_pct": [None if not isinstance(g, (int, float)) else
+                                    (round(g * 100, 1) if r.get("fmt") != "pct" else round(g / 100, 1))
+                                    for g in r.get("growth") or []]})
+    st3 = statements.build(data, P)
+    def _g(a, b):
+        return None if a in (None, 0) or b is None else round((b / a - 1) * 100 * (1 if a > 0 else -1), 1)
+    tiga = [{"laporan": s["title"], "kolom": s["cols"] + ["YoY %", "vs FY %"],
+             "baris": [[x["label"]] + [None if y is None else round(y / div, 1) for y in x["vals"]]
+                       + ([_g(x["vals"][2], x["vals"][3]),
+                           _g(x["vals"][1], x["vals"][3]) if s["title"] == "Balance Sheet" else None]
+                          if len(x["vals"]) == 4
+                          else [_g(x["vals"][0], x["vals"][1]), None])
+                       for x in s["rows"]]}
+            for s in st3["sections"]]
+    slots = []                                   # komponen yang berubah besar: Duet wajib mencari alasannya
+    for r in v["rows"]:
+        g = (r.get("growth") or [None])[0]
+        if r.get("kind") != "sec" and r.get("fmt") == "num" and isinstance(g, float) and abs(g) >= 0.05:
+            slots.append({"pos": r["label_en"], "yoy_pct": round(g * 100, 1)})
+    pkg = {
+        "versi": VERSION, "kode": data["ticker"], "nama": data.get("name"), "periode": P.label,
+        "templat": data["template"], "mata_uang": cur, "satuan": unit_header(cur), "pembagi": div,
+        "kolom_tabel": v["cols"],
+        "tabel": rows, "tiga_laporan": tiga,
+        "saham": {k: _round(info.get(k)) for k in ("price", "price_date", "shares", "mcap", "per", "pbv",
+                                                   "free_float", "low52", "high52") if info.get(k) is not None},
+        "fakta": [{"no": i + 1, "teks": f.get("text") or f.get("teks"), "sumber": f.get("source") or f.get("sumber"),
+                   "tanggal": f.get("date"), "periode": f.get("period")} for i, f in enumerate(facts)],
+        "alasan_dibutuhkan": slots,
+        "highlight_bot": highlight,
+        "aturan": [
+            "Tulis dua versi: 'id' (Bahasa Indonesia baku) dan 'en' (English, profesional, tata bahasa tingkat mahir).",
+            "Judul 5-7 kata per bahasa yang menangkap inti kinerja; tanpa kode saham.",
+            "5-7 poin, masing-masing berjudul; jelaskan KENAPA setiap pos di 'alasan_dibutuhkan' naik/turun.",
+            "Angka hanya dari paket ini (tabel, tiga_laporan, saham, fakta). Jangan menghitung angka baru.",
+            "Alasan dari luar laporan keuangan wajib bernomor pangkat seperti ¹⁾ dan dicantumkan di 'catatan_kaki' "
+            "(nama dokumen/media + tanggal). Fakta paket boleh dikutip; berita boleh dicari untuk validasi.",
+            "Bila tidak ada alasan di sumber mana pun, tulis tanpa alasan. Dilarang menebak.",
+            "Tanpa rekomendasi, target harga, atau penyebutan AI/otomatis. Gaya analis berpengalaman, to the point.",
+            "Pola kalimat: 'naik sebesar X% YoY menjadi [nilai]'. Tanpa kata 'hanya'.",
+        ],
+        "format_hasil": {"kode": "KODE", "periode": "LABEL",
+                         "id": {"judul": "...", "poin": [{"judul": "...", "isi": "..."}], "catatan_kaki": ["¹⁾ ..."]},
+                         "en": {"judul": "...", "poin": [{"judul": "...", "isi": "..."}], "catatan_kaki": ["¹⁾ ..."]},
+                         "evaluasi": [{"jenis": "angka_janggal|pemetaan_akun|rumus_kode", "lokasi": "...",
+                                       "masalah": "...", "usulan": "..."}]},
+        "simpan_ke": f"_Sistem/_ClaudeDuet/hasil/{key(data['ticker'], P)}.json",
+    }
+    return pkg
+
+
+def write_package(st, pkg: dict) -> bool:
+    """Unggah paket bila baru/berubah. True bila ditulis."""
+    body = json.dumps(pkg, ensure_ascii=False, separators=(",", ":"))
+    digest = hashlib.md5(body.encode()).hexdigest()
+    folder = st.folder(f"{DIR}/antrean")
+    name = f"{pkg['kode']}_{pkg['periode']}.json"
+    old = st.find(folder, name)
+    if old and old.get("md5") == digest:
+        return False
+    path = cfg.WORK_DIR / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    st.upload(path, folder, name, "application/json")
+    return True
+
+
+# ------------------------------------------------------------------ pemeriksaan hasil
+NUM_ID = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)(?!\d|[.,]\d)")
+NUM_EN = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|[.,]\d)")
+SKIP = re.compile(r"\b(?:[1-4]Q\d{2}|[369]M\d{2}|12M\d{2}|FY\d{2,4}|[12]H\d{2}|H[12]\d{2})\b|(?:19|20)\d{2}\b|"
+                  r"\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)\w*", re.I)
+
+
+UNIT = [(re.compile(r"^(triliun|trillion|tn|t)\b", re.I), 1e12), (re.compile(r"^(miliar|billion|bn|b)\b", re.I), 1e9),
+        (re.compile(r"^(juta|million|mn|m)\b", re.I), 1e6), (re.compile(r"^(ribu|thousand|k)\b", re.I), 1e3)]
+
+
+def _nums(text: str, lang: str, keep_small: bool = True, tagged: bool = False) -> list:
+    """Angka di teks. tagged=True -> [(nilai, jenis)], jenis 'pct' | 'amt' (nominal absolut) | 'num'."""
+    text = re.sub(r"<[^>]+>|\*\*", "", text)
+    text = MARK_RE.sub("", text)
+    text = SKIP.sub(" ", text)
+    text = re.sub(r"(Rp|US\$|USD|IDR)(?=\d)", r"\1 ", text)
+    rx = NUM_ID if lang == "id" else NUM_EN
+    out = []
+    for m in rx.finditer(text):
+        s = m.group(1)
+        if m.end() < len(text) and text[m.end()].isalpha() and not re.match(r"(x|tn|bn|mn|t|b|m|k|bps)\b",
+                                                                              text[m.end():], re.I):
+            continue                                   # bagian dari kode/nama (mis. 4G, 5W), bukan angka data
+        after = text[m.end():m.end() + 12].lstrip()
+        kind, mult = "num", 1
+        if after[:1] == "%" or after.lower().startswith("bp"):
+            kind = "pct"
+        elif re.match(r"(x|×)\b", after, re.I):
+            kind = "mult"
+        else:
+            for rxu, mu in UNIT:
+                if rxu.match(after):
+                    kind, mult = "amt", mu
+                    break
+        if not keep_small and "," not in s and "." not in s and int(s) <= 10 and kind == "num":
+            continue
+        s = s.replace(".", "").replace(",", ".") if lang == "id" else s.replace(",", "")
+        try:
+            v = float(s) * mult
+        except ValueError:
+            continue
+        out.append((v, kind) if tagged else v)
+    return out
+
+
+def _allowed(pkg: dict) -> dict:
+    """Nilai yang boleh muncul: 'pct' (pertumbuhan, rasio, persen di fakta), 'amt' (nominal absolut dengan satuan
+    triliun/miliar/juta) dan 'num' (angka tanpa satuan: harga, kelipatan, nilai tabel apa adanya)."""
+    div = float(pkg.get("pembagi") or 1e9)
+    pct, amt, num, mult = [], [], [], []
+    for r in pkg.get("tabel", []):
+        if "nilai" not in r:
+            continue
+        pct += [g for g in r.get("tumbuh_pct") or [] if g is not None]
+        vals = [v for v in r["nilai"] if v is not None]
+        if r.get("k") and any(x in r.get("k", "") for x in ("casa", "ldr", "fdr", "nim", "ratio", "margin")) \
+                or "%" in r.get("pos", "") or "Ratio" in r.get("pos", ""):
+            pct += vals
+        else:
+            amt += [v * div for v in vals]
+            num += vals
+    for sec in pkg.get("tiga_laporan", []):
+        for row in sec["baris"]:
+            amt += [v * div for v in row[1:-2] if v is not None]
+            num += [v for v in row[1:-2] if v is not None]
+            pct += [v for v in row[-2:] if v is not None]
+    for k, v in (pkg.get("saham") or {}).items():
+        if isinstance(v, (int, float)):
+            (pct if k == "free_float" else mult if k in ("per", "pbv") else num).append(float(v))
+            if k in ("mcap", "shares"):
+                amt.append(float(v))
+    for f in pkg.get("fakta", []) + [{"teks": h} for h in pkg.get("highlight_bot", [])]:
+        for lang in ("id", "en"):
+            for v, kind in _nums(f.get("teks") or "", lang, tagged=True):
+                {"pct": pct, "amt": amt, "num": num, "mult": mult}[kind].append(v)
+    for r in pkg.get("tabel", []):                     # kelipatan di tabel (mis. PBV) bila ada
+        if "x" in (r.get("pos") or "") and "nilai" in r:
+            mult += [v for v in r["nilai"] if v is not None]
+    return {k: [abs(v) for v in lst if v] for k, lst in (("pct", pct), ("amt", amt), ("num", num), ("mult", mult))}
+
+
+def check(result: dict, pkg: dict) -> list[str]:
+    """Daftar pelanggaran (kosong = lolos)."""
+    errs = []
+    allowed = _allowed(pkg)
+    for lang in ("id", "en"):
+        part = result.get(lang) or {}
+        title = (part.get("judul") or "").strip()
+        n = len(re.findall(r"[\wÀ-ÿ%.,'-]+", title))
+        if not 5 <= n <= 7:
+            errs.append(f"{lang}: judul harus 5-7 kata (sekarang {n})")
+        poin = part.get("poin") or []
+        if not poin:
+            errs.append(f"{lang}: tidak ada poin")
+        notes = " ".join(part.get("catatan_kaki") or [])
+        for p in poin:
+            txt = f"{p.get('judul', '')} {p.get('isi', '')}"
+            if BANNED.search(txt):
+                errs.append(f"{lang}: kata terlarang '{BANNED.search(txt).group(0)}'")
+            for mk in MARK_RE.findall(txt):
+                if f"{mk}⁾" not in notes:
+                    errs.append(f"{lang}: catatan kaki {mk}⁾ tidak ada")
+            for v, kind in _nums(txt, lang, keep_small=False, tagged=True):  # bilangan bulat kecil = nomor/jumlah
+                # persen dikutip apa adanya: hanya selisih pembulatan (0,15 poin); nominal: toleransi 5%
+                tol = (lambda a: 0.15) if kind == "pct" else (lambda a: max(TOL * a, 0.051))
+                v = abs(v)
+                if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
+                    errs.append(f"{lang}: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
+        if BANNED.search(title):
+            errs.append(f"{lang}: kata terlarang di judul")
+    return errs[:20]
+
+
+def read_result(st, kode, P, pkg: dict | None):
+    """Narasi Duet yang lolos pemeriksaan, atau (None, alasan)."""
+    folder = st.folder(f"{DIR}/hasil", create=False)
+    if not folder:
+        return None, "folder hasil belum ada"
+    f = st.find(folder, f"{key(kode, P)}.json")
+    if not f:
+        return None, "belum ada narasi Duet"
+    local = cfg.WORK_DIR / f"duet_{key(kode, P)}.json"
+    st.download(f["id"], local)
+    try:
+        res = json.loads(local.read_text(encoding="utf-8"))
+    except Exception as e:
+        return None, f"format JSON rusak: {e}"
+    if pkg is None:
+        return None, "paket tidak tersedia untuk pemeriksaan"
+    errs = check(res, pkg)
+    if errs:
+        return None, "; ".join(errs)
+    res["_md5"] = f.get("md5")
+    return res, None
+
+
+# ------------------------------------------------------------------ evaluasi Duet
+def process_evaluations(st) -> int:
+    """evaluasi/*.json dan bagian 'evaluasi' di hasil -> Pelacak Masalah. Angka janggal -> ditandai (flags)
+    sehingga tidak dipakai di narasi/PDF. Rumus/kode tidak diubah otomatis (dilaporkan untuk diperbaiki)."""
+    from core import pelacak
+    folder = st.folder(f"{DIR}/evaluasi", create=False)
+    if not folder:
+        return 0
+    done_dir = None
+    data = pelacak.load(st)
+    flags = st.read_json(DIR, "flags.json", default={}) or {}
+    n = 0
+    for f in st.list(folder):
+        if f.get("is_folder") or not f["name"].endswith(".json"):
+            continue
+        local = cfg.WORK_DIR / f"eval_{f['name']}"
+        st.download(f["id"], local)
+        try:
+            items = json.loads(local.read_text(encoding="utf-8"))
+        except Exception:
+            items = None
+        items = items.get("evaluasi", items) if isinstance(items, dict) else items
+        for it in items or []:
+            kode, per = (it.get("kode") or "").upper(), it.get("periode") or ""
+            jenis = (it.get("jenis") or "").lower()
+            act = {"angka_janggal": "Angka ditandai: tidak dipakai di narasi/PDF sampai dicek",
+                   "pemetaan_akun": "Dicatat; diterapkan setelah total dicek cocok (toleransi 5%)",
+                   "rumus_kode": "Tidak diubah otomatis; menunggu perbaikan kode"}.get(jenis, "Dicatat")
+            pelacak.add(data, kode, per, it.get("masalah", "")[:300], it.get("lokasi", ""), "Claude Duet",
+                        jenis.replace("_", " ").capitalize() or "Lainnya", it.get("usulan", ""), act)
+            if jenis == "angka_janggal" and it.get("lokasi"):
+                flags.setdefault(f"{kode}_{per}", [])
+                if it["lokasi"] not in flags[f"{kode}_{per}"]:
+                    flags[f"{kode}_{per}"].append(it["lokasi"])
+            n += 1
+        done_dir = done_dir or st.folder(f"{DIR}/evaluasi/_diproses")
+        st.move(f["id"], done_dir, folder)
+    if n:
+        pelacak.save(st, data)
+        st.write_json(DIR, "flags.json", flags)
+    return n
+
+
+def flags_for(st, kode, P) -> list[str]:
+    try:
+        return (st.read_json(DIR, "flags.json", default={}) or {}).get(key(kode, P), [])
+    except Exception:
+        return []
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

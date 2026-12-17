@@ -96,6 +96,11 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
             continue
         for u in table.get("untranslated", []):
             holds.append({"type": "suggest", "text": f"{ticker}: {u}"})
+        try:                                      # Pelacak Masalah: catat WARN/FAIL; yang hilang = Selesai
+            from core import pelacak
+            pelacak.sync_checks(get_storage(), ticker, P.label, table.get("checks"))
+        except Exception as e:
+            log.info("%s %s: pelacak masalah gagal diperbarui: %s", ticker, P.label, e)
         if table["status"] == "FAIL":
             failed = "; ".join(f"{c['name']} ({c['detail']})" for c in table["checks"] if c["status"] == "FAIL")
             activity.add(f"{ticker} {P.label}: TIDAK dikirim ke Discord karena validasi FAIL: {failed}", "error")
@@ -195,6 +200,12 @@ def stage(ticker: str, data: dict | None = None, force_periods: list[str] | None
         st.upload(img, ob, img.name)
         st.upload(js, ob, js.name, "application/json")
         staged.append(P.label)
+        try:                                      # paket bahan laporan lengkap untuk Claude Duet
+            from bot3_narrator import duet
+            if duet.enabled_for(ticker, st) and duet.queue(st, data, P, table, paras, title):
+                activity.add(f"{ticker} {P.label}: paket laporan lengkap siap di _Sistem/_ClaudeDuet/antrean.", "info")
+        except Exception as e:
+            log.warning("%s %s: paket Claude Duet gagal dibuat: %s", ticker, P.label, e)
     if holds:                                   # dikonsolidasikan ke file notifikasi oleh tahap kirim
         st = get_storage()
         js = cfg.WORK_DIR / f"hold_{ticker}.json"

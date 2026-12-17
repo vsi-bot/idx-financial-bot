@@ -23,7 +23,7 @@ export default {
     const cmd = it.data.name;                                        // pdf | word | excel
     const opt = Object.fromEntries((it.data.options || []).map((o) => [o.name, String(o.value)]));
     const payload = {
-      cmd, kode: (opt.kode || "").toUpperCase(), periode: opt.periode || "",
+      cmd, kode: (opt.kode || "").toUpperCase(), periode: opt.periode || "", bahasa: opt.bahasa || "id",
       token: it.token, app_id: it.application_id, channel_id: it.channel_id,
       user: (it.member && it.member.user && it.member.user.username) || ""
     };

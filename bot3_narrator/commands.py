@@ -1,11 +1,12 @@
-"""Perintah slash Discord: /pdf, /word, /excel  kode:AADI  [periode:3Q26].
+"""Perintah slash Discord: /pdf, /word, /excel  kode:AADI  [periode:3Q26]  [bahasa:id|en].
 
 Alur: Discord -> Cloudflare Worker (verifikasi, balas "sedang diproses") -> GitHub workflow `perintah.yml`
 -> modul ini membuat file -> dikirim sebagai balasan lewat token interaksi (berlaku 15 menit, tanpa token bot).
 
 Isi file:
-- PDF / Word: judul, gambar tabel, narasi yang SAMA dengan yang terkirim ke Discord (atau narasi bot bila belum
-  pernah terkirim), catatan kaki, link spreadsheet.
+- PDF / Word: laporan lengkap format Equity Research VSI (bot3_narrator/report_full.py), versi Indonesia atau
+  Inggris sesuai pilihan `bahasa`. Narasi versi analis (Claude Duet) bila sudah lolos pemeriksaan, selain itu versi bot.
+  Format lama (tabel ringkas + highlight) tetap tersedia lewat settings `commands.full_report: false`.
 - Excel: spreadsheet per rilis dengan rumus hidup (bot2_extractor/release_book.py).
 """
 import json
@@ -194,7 +195,7 @@ def make_docx(path: Path, title, paras, url, img, company) -> Path:
     return path
 
 
-def build_file(cmd: str, kode: str, periode: str | None) -> tuple[Path, str]:
+def build_file(cmd: str, kode: str, periode: str | None, bahasa: str | None = "id") -> tuple[Path, str]:
     from core.storage import get_storage
     st = get_storage()
     kode = kode.strip().upper()
@@ -205,6 +206,12 @@ def build_file(cmd: str, kode: str, periode: str | None) -> tuple[Path, str]:
         path = cfg.WORK_DIR / f"{kode}_{P.label}_Tabel_Laporan_Keuangan.xlsx"
         release_book.build(path, table, data)
         return path, f"{name}: spreadsheet laporan keuangan (rumus hidup)"
+    if cfg.SETTINGS.get("commands", {}).get("full_report", True):
+        from bot3_narrator import report_full
+        en = str(bahasa or "id").lower().startswith("en")
+        path, _src = report_full.build(st, data, P, table, "en" if en else "id", "docx" if cmd == "word" else "pdf")
+        kind = "Word" if cmd == "word" else "PDF"
+        return path, (f"{name}: Full Report ({kind}, English)" if en else f"{name}: Laporan Lengkap ({kind})")
     title, paras, url, img = _content(st, data, P, table)
     company = data.get("name", kode)
     if cmd == "word":
@@ -243,7 +250,7 @@ def run_from_env() -> None:
     except Exception as e:
         log.info("Cek channel dilewati: %s", e)
     try:
-        path, msg = build_file(p.get("cmd", "pdf"), p.get("kode", ""), p.get("periode"))
+        path, msg = build_file(p.get("cmd", "pdf"), p.get("kode", ""), p.get("periode"), p.get("bahasa") or "id")
         reply(app_id, token, msg, path)
     except ValueError as e:
         reply(app_id, token, f"Tidak bisa diproses: {e}")
@@ -263,8 +270,10 @@ def register() -> None:
     opts = [{"type": 3, "name": "kode", "description": "Kode saham, mis. AADI", "required": True, "min_length": 4,
              "max_length": 4},
             {"type": 3, "name": "periode", "description": "Mis. 3Q26, 9M26, FY25 (kosong = terbaru)", "required": False}]
-    cmds = [{"name": "pdf", "description": "Tabel ringkas + highlight dalam PDF", "options": opts},
-            {"name": "word", "description": "Tabel ringkas + highlight dalam Word", "options": opts},
+    lang = {"type": 3, "name": "bahasa", "description": "Bahasa laporan (kosong = Indonesia)", "required": False,
+            "choices": [{"name": "Indonesia", "value": "id"}, {"name": "English", "value": "en"}]}
+    cmds = [{"name": "pdf", "description": "Laporan lengkap emiten dalam PDF", "options": opts + [lang]},
+            {"name": "word", "description": "Laporan lengkap emiten dalam Word", "options": opts + [lang]},
             {"name": "excel", "description": "Spreadsheet laporan keuangan dengan rumus", "options": opts}]
     r = requests.put(f"{API}/applications/{app_id}/guilds/{guild}/commands", json=cmds,
                      headers={"Authorization": f"Bot {bot}"}, timeout=60)

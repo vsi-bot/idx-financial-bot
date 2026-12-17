@@ -304,6 +304,7 @@ def build(path: Path, table: dict, store: dict) -> Path:
     wsP.column_dimensions["A"].width, wsP.column_dimensions["C"].width, wsP.column_dimensions["D"].width = 60, 34, 40
 
     # ------------------------------------------------------------------ Cek Akun (cek & imbang per akun penting)
+    _three_statement(wb.create_sheet("3-Statement", 1), table, store)
     _cek_akun(wb.create_sheet("Cek Akun"), table, cur)
 
     # ------------------------------------------------------------------ rincian lengkap (semua pos & rasio bot)
@@ -359,3 +360,38 @@ def _cek_akun(ws, table: dict, cur: str):
     ws.column_dimensions["A"].width = 62
     for col, w in (("B", 10), ("C", 24), ("D", 14)):
         ws.column_dimensions[col].width = w
+
+
+def _three_statement(ws, table: dict, store: dict):
+    """Laba rugi, neraca, arus kas (bahasa Inggris, tanpa proyeksi) mengikuti templat emiten."""
+    from bot2_extractor import statements
+    from core.fmt import unit_info, unit_header
+    st3 = statements.build(store, table["period"])
+    div = unit_info(st3["currency"])[0]
+    dec = 0 if st3["currency"] == "IDR" else 1
+    fmt = "#,##0;(#,##0);-" if dec == 0 else "#,##0.0;(#,##0.0);-"
+    ws["A1"] = f"{store.get('name') or store['ticker']} - Three Financial Statements ({unit_header(st3['currency'])})"
+    ws["A1"].font = B
+    ws["A2"] = "Prior-year interim figures as restated in the latest report. Derived lines (e.g. Other Assets) = total less components."
+    ws["A2"].font = GREY
+    r = 4
+    for sec in st3["sections"]:
+        _hdr(ws, r, [sec["title"]] + sec["cols"])
+        r += 1
+        for row in sec["rows"]:
+            c = ws.cell(row=r, column=1, value=("    " if row["style"] == "s" else "") + row["label"])
+            c.font = B if row["style"] == "b" else (GREY if row["style"] == "s" else N)
+            for j, v in enumerate(row["vals"], start=2):
+                cell = ws.cell(row=r, column=j, value=None if v is None else round(v / div, dec))
+                cell.number_format = fmt
+                if row["style"] == "b":
+                    cell.font = B
+            r += 1
+        r += 1
+    bad = [c for c in st3["checks"] if not c["ok"]]
+    ws.cell(row=r, column=1, value=("Balance check: OK (assets = liabilities + equity, tolerance 5%)" if not bad else
+                                    "Balance check FAILED: " + ", ".join(f"{c['kolom']} {c['selisih_pct']}%" for c in bad)
+                                    )).font = GREY
+    ws.column_dimensions["A"].width = 44
+    for col in "BCDE":
+        ws.column_dimensions[col].width = 14

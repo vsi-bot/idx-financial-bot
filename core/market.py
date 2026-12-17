@@ -88,7 +88,44 @@ def sync(st, tickers: list[str]) -> dict:
 
 
 def load_cache(st) -> dict:
-    return st.read_json(cfg.FOLDERS["system"], CACHE, default={"files": [], "px": {}}) or {"files": [], "px": {}}
+    """Cache harga lama (folder MARKET_FOLDER_ID) digabung dengan Data Stock Information (collector):
+    harga & saham tercatat terbaru dan kurs JISDOR dari collector melengkapi/menimpa yang lama."""
+    cache = st.read_json(cfg.FOLDERS["system"], CACHE, default={"files": [], "px": {}}) or {"files": [], "px": {}}
+    try:
+        from core import stockdata
+        sd = stockdata.load(st)
+        for code, days in (sd.get("px") or {}).items():
+            tgt = cache["px"].setdefault(code, {})
+            for d, v in days.items():
+                shares = v[1] or (tgt.get(d) or [None, None])[1]
+                if shares is None:                      # saham tercatat belum ada: pakai nilai terakhir yang diketahui
+                    prev = [x[1] for k, x in sorted(tgt.items()) if k < d and x[1]]
+                    shares = prev[-1] if prev else None
+                if shares:
+                    tgt[d] = [v[0], shares]
+        if sd.get("jisdor"):
+            cache.setdefault("jisdor", {}).update(sd["jisdor"])
+    except Exception as e:  # pragma: no cover
+        log.info("Data Stock Information tidak digabung: %s", e)
+    return cache
+
+
+def normalize_fx(v):
+    """Kurs Rp per USD dari Excel IDX kadang ditulis dalam ribuan (17,998 = Rp17.998) atau terbalik
+    (0,016993 = USD per Rp1.000). Disesuaikan ke kisaran wajar 8.000-30.000; di luar itu None (pakai JISDOR)."""
+    if not v or v <= 0:
+        return None
+    for f in (1, 1000, 1e6, 1e3 / v if v < 1 else None):
+        if f is None:
+            continue
+        x = v * f if f >= 1 else f
+        if 8000 <= x <= 30000:
+            return x
+    inv = 1 / v
+    for f in (1, 1000, 1e6):
+        if 8000 <= inv * f <= 30000:
+            return inv * f
+    return None
 
 
 def _available_period(store, day: str):
@@ -116,7 +153,7 @@ def pbv_on(store, day: str, close: float, shares: float, jisdor: dict | None = N
     out["period"], out["equity"] = pk, eq
     fx, src = 1.0, None
     if (store.get("currency") or "IDR") != "IDR":
-        fx, src = e.get("fx"), "laporan keuangan"
+        fx, src = normalize_fx(e.get("fx")), "laporan keuangan"
         if not fx:                                   # laporan tidak mencantumkan kurs -> JISDOR BI di tanggal harga
             jd = jisdor_on(day, jisdor)
             if jd:

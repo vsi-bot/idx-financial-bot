@@ -36,6 +36,22 @@ def cmd_collect(args):
         market.sync(get_storage(), list(watchlist().keys()))
     except Exception as e:
         print("Data pasar dilewati:", e)
+    try:                                          # Data Stock Information dari market-data-collector (read-only)
+        from core import stockdata
+        from core.storage import get_storage
+        from core.sysfiles import watchlist
+        stockdata.sync(get_storage(), list(watchlist().keys()))
+    except Exception as e:
+        print("Data Stock Information dilewati:", e)
+    try:                                          # masukan Claude Duet -> Pelacak Masalah, lalu perbarui sheet-nya
+        from bot3_narrator import duet
+        from core import pelacak
+        from core.storage import get_storage
+        st_ = get_storage()
+        duet.process_evaluations(st_)
+        pelacak.publish(st_)
+    except Exception as e:
+        print("Pelacak Masalah dilewati:", e)
     extra = {t.strip().upper() for t in (args.extra or "").split(",") if t.strip()}
     tickers = sorted(changed | extra)
     print("Emiten untuk diproses:", tickers or "(tidak ada)")

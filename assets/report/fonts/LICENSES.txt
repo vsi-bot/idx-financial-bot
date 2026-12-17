@@ -1,0 +1,5 @@
+Font yang disertakan untuk laporan PDF (semuanya berlisensi bebas untuk disematkan dan didistribusikan):
+- selawkl.ttf, selawk.ttf : Selawik (Microsoft), SIL Open Font License 1.1 - pengganti metrik Segoe UI.
+- Montserrat.ttf          : Montserrat (Julieta Ulanovsky dkk.), SIL Open Font License 1.1 - pengganti Avenir Next LT Pro.
+- DejaVuSans.ttf          : DejaVu Fonts, lisensi Bitstream Vera / public domain - hanya untuk simbol ❖.
+Teks lisensi lengkap: https://openfontlicense.org dan https://dejavu-fonts.github.io/License.html

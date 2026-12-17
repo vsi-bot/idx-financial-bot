@@ -91,7 +91,8 @@ def run(ticker: str, force: bool = False) -> dict:
         if not fx and parsed.get("currency", "IDR") != "IDR" and pdf:
             from core.market import fx_from_pdf
             fx = fx_from_pdf(local_p)
-        ent["fx"] = fx
+        from core.market import normalize_fx
+        ent["fx"] = normalize_fx(fx)               # Excel kadang menulis kurs dalam ribuan / terbalik
         from core.sysfiles import structure_notes
         manual = structure_notes().get((ticker, p.label))
         if manual:

@@ -175,6 +175,20 @@ claude_manual:
   prompt_folder: "untuk_claude"
   answer_folder: "dari_claude"
 
+commands:
+  full_report: true          # /pdf dan /word = laporan lengkap (false = format lama tabel + highlight)
+
+claude_duet:
+  # Laporan lengkap (/pdf, /word): narasi ditulis Claude Duet lewat _Sistem/_ClaudeDuet (antrean -> hasil).
+  # tickers: [] = mati; [ALL] = semua; ["BBCA", "BBRI"] = emiten tertentu.
+  # top_mcap: N = otomatis N emiten dengan kapitalisasi pasar terbesar (ditambahkan ke daftar tickers).
+  tickers: []
+  top_mcap: 5                 # uji coba 3-5 emiten dulu, lalu cek Settings > Usage
+  report_languages: [id, en]
+
+stockdata:
+  max_files_per_run: 40       # file CSV baru dari Data Stock Information yang dibaca per putaran
+
 catalysts:
   enabled: true               # potensi katalis positif dari RSS Google News (gratis), link sumber wajib
   days: 30                    # berita maksimal 30 hari terakhir

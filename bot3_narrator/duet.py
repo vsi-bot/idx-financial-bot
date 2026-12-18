@@ -177,7 +177,8 @@ def write_package(st, pkg: dict) -> bool:
 # ------------------------------------------------------------------ pemeriksaan hasil
 NUM_ID = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)(?!\d|[.,]\d)")
 NUM_EN = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|[.,]\d)")
-SKIP = re.compile(r"\b(?:[1-4]Q\d{2}|[369]M\d{2}|12M\d{2}|FY\d{2,4}|[12]H\d{2}|H[12]\d{2})\b|(?:19|20)\d{2}\b|"
+SKIP = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}\b|"          # tanggal 16/12/2026
+                  r"\b(?:[1-4]Q\d{2}|[369]M\d{2}|12M\d{2}|FY\d{2,4}|[12]H\d{2}|H[12]\d{2})\b|(?:19|20)\d{2}\b|"
                   r"\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)\w*", re.I)
 
 
@@ -212,11 +213,15 @@ def _nums(text: str, lang: str, keep_small: bool = True, tagged: bool = False) -
         if not keep_small and "," not in s and "." not in s and int(s) <= 10 and kind == "num":
             continue
         s = s.replace(".", "").replace(",", ".") if lang == "id" else s.replace(",", "")
+        dec = len(s.split(".")[1]) if "." in s else 0
         try:
             v = float(s) * mult
         except ValueError:
             continue
-        out.append((v, kind) if tagged else v)
+        if tagged == "full":
+            out.append((v, kind, 0.5 * 10 ** -dec * mult))        # setengah digit terakhir = batas pembulatan
+        else:
+            out.append((v, kind) if tagged else v)
     return out
 
 
@@ -277,10 +282,13 @@ def check(result: dict, pkg: dict) -> list[str]:
             for mk in MARK_RE.findall(txt):
                 if f"{mk}⁾" not in notes:
                     errs.append(f"{lang}: catatan kaki {mk}⁾ tidak ada")
-            for v, kind in _nums(txt, lang, keep_small=False, tagged=True):  # bilangan bulat kecil = nomor/jumlah
-                # persen dikutip apa adanya: hanya selisih pembulatan (0,15 poin); nominal: toleransi 5%
-                tol = (lambda a: 0.15) if kind == "pct" else (lambda a: max(TOL * a, 0.051))
+            for v, kind, rnd in _nums(txt, lang, keep_small=False, tagged="full"):  # bilangan bulat kecil = nomor
+                # persen dikutip apa adanya: hanya selisih pembulatan (0,15 poin); nominal: toleransi 5% atau
+                # selisih pembulatan angka yang ditulis (mis. Rp0,8 miliar = 0,75-0,85 miliar), mana yang lebih besar
                 v = abs(v)
+                if kind == "pct" and v < 0.05:
+                    continue                                   # 0,0% / -0,0% (perubahan nihil)
+                tol = (lambda a: max(0.15, rnd)) if kind == "pct" else (lambda a: max(TOL * a, rnd, 0.051))
                 if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
                     errs.append(f"{lang}: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
         if BANNED.search(title):

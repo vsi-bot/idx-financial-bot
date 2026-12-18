@@ -17,10 +17,15 @@ def now_wib() -> datetime:
 
 
 def in_send_window(now: datetime | None = None) -> bool:
-    """True bila sekarang di jam kirim (default 07.00-17.30 WIB) atau dipaksa (FORCE_SEND=1)."""
+    """True bila sekarang di jam kirim (default 07.00-17.30 WIB) atau dipaksa (FORCE_SEND=1).
+    send_window.hold_until (YYYY-MM-DD) menahan SEMUA kiriman rilis ke Discord sampai tanggal itu, juga pada run
+    manual dengan 'force'; pemrosesan bot tetap berjalan dan antrean menunggu di _Sistem/outbox."""
+    sw = cfg.SETTINGS.get("send_window", {}) or {}
+    hold = str(sw.get("hold_until") or "").strip()
+    if hold and (now or now_wib()).astimezone(WIB).date().isoformat() < hold:
+        return False
     if os.environ.get("FORCE_SEND") == "1":
         return True
-    sw = cfg.SETTINGS.get("send_window", {}) or {}
     n = (now or now_wib()).astimezone(WIB).time()
     return _t(sw.get("start", "07:00")) <= n <= _t(sw.get("end", "17:30"))
 

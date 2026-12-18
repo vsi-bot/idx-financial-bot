@@ -227,7 +227,12 @@ def send_outbox() -> int:
     from core import timewin
     st = get_storage()
     if not timewin.in_send_window():
-        activity.add(f"di luar jam kirim ({timewin.now_wib():%H:%M} WIB): antrean menunggu jam kerja berikutnya", "info")
+        hold = str((cfg.SETTINGS.get("send_window") or {}).get("hold_until") or "")
+        if hold and timewin.now_wib().date().isoformat() < hold:
+            activity.add(f"rilis Discord ditahan sampai {hold} (send_window.hold_until): antrean menunggu", "info")
+        else:
+            activity.add(f"di luar jam kirim ({timewin.now_wib():%H:%M} WIB): antrean menunggu jam kerja berikutnya",
+                         "info")
         try:
             write_status(st)
         except Exception as e:  # pragma: no cover

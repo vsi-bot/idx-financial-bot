@@ -76,7 +76,22 @@ def process_inbox(st, state, wl) -> set[str]:
         res = identify(f["name"], wl, hint)              # 1) cukup dari nama file / subfolder
         is_pdf = f["name"].lower().endswith(".pdf")
         if not res or not is_pdf:                        # 2) baru unduh bila perlu (Excel kecil, atau nama tak jelas)
-            st.download(f["id"], local)
+            from core.storage import MAX_BRIDGE_BYTES
+            size = int(f.get("size") or 0)
+            fail = None
+            if size > MAX_BRIDGE_BYTES:
+                fail = f"terlalu besar untuk dibaca otomatis ({size / 1e6:.0f} MB)"
+            else:
+                try:
+                    st.download(f["id"], local)
+                except Exception as e:                   # satu file bermasalah tidak boleh menghentikan seluruh bot
+                    fail = f"gagal diunduh ({str(e)[:120]})"
+            if fail:
+                log.warning("%s: %s", f["name"], fail)
+                st.move(f["id"], unknown, parent)
+                discord.status(f"File **{f['name']}** {fail}; dipindah ke `{F['inbox']}/{F['unknown']}`. "
+                               "Periksa filenya, lalu kembalikan ke Inbox (PDF dengan nama `KODE_3Q26.pdf`).", "warn")
+                continue
             res = res or identify(f["name"], wl, hint, local)
         if not res:
             st.move(f["id"], unknown, parent)

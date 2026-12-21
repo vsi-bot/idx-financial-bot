@@ -195,6 +195,11 @@ claude_duet:
   tickers: []
   top_mcap: 5                 # uji coba 3-5 emiten dulu, lalu cek Settings > Usage
   report_languages: [id, en]
+  ekstrak:
+    # Jalur kedua ekstraksi dokumen pendukung (di samping Gemini API), lewat _Sistem/_ClaudeDuet/ekstrak.
+    enabled: true
+    paket_aktif: 10           # jumlah dokumen yang disiapkan untuk Claude sekaligus (diisi ulang tiap putaran)
+    kunci_jam: 24             # tanpa hasil selama ini -> paket kedaluwarsa, dokumen kembali ke antrean umum
 
 stockdata:
   max_files_per_run: 40       # file CSV baru dari Data Stock Information yang dibaca per putaran

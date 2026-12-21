@@ -52,6 +52,17 @@ def cmd_collect(args):
         pelacak.publish(st_)
     except Exception as e:
         print("Pelacak Masalah dilewati:", e)
+    try:                                          # jalur Claude Duet untuk ekstraksi dokumen pendukung
+        from core import docs as docs_
+        from core.storage import get_storage
+        st_ = get_storage()
+        q_ = docs_.load_queue(st_)
+        from datetime import datetime, timezone
+        ra = q_.get("retry_after")
+        if ra and datetime.fromisoformat(ra) > datetime.now(timezone.utc):
+            docs_.duet_sync(st_, q_)              # hanya saat jalur Gemini menganggur (kuota habis), agar tidak bentrok
+    except Exception as e:
+        print("Ekstraksi Claude Duet dilewati:", e)
     extra = {t.strip().upper() for t in (args.extra or "").split(",") if t.strip()}
     try:                                          # rilis awal emiten yang datanya sudah lengkap
         from core import rilis_lengkap

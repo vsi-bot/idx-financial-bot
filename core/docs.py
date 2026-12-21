@@ -453,6 +453,31 @@ def _filter_old_ar(q: dict) -> int:
     return n
 
 
+def _orig_name(d: dict) -> str:
+    """Nama file asli: bagian setelah awalan '<KODE> <jenis> <tanggal> - ', tanpa ' - Copy' / ' (1)'."""
+    n = d["name"].split(" - ", 1)[1] if " - " in d["name"] else d["name"]
+    return re.sub(r"( - copy| \(\d+\))(?=\.pdf$)", "", n.strip().lower())
+
+
+def _dedupe(q: dict) -> int:
+    """Dokumen yang sama masuk antrean lebih dari sekali (diunggah ulang / disalin): ekstrak satu saja.
+    Yang sudah selesai dipertahankan; selebihnya ditandai 'dilewati' (file di Drive tidak diubah)."""
+    groups: dict = {}
+    for fid, d in q["docs"].items():
+        groups.setdefault((d["ticker"], _orig_name(d)), []).append((fid, d))
+    n = 0
+    for items in groups.values():
+        if len(items) < 2:
+            continue
+        items.sort(key=lambda x: (x[1].get("status") != "selesai", x[1].get("added") or ""))
+        keep = items[0][1]
+        for _, d in items[1:]:
+            if d.get("status") in ("antre", "coba_lagi") and not d.get("paksa"):
+                d.update(status="dilewati", alasan=f"duplikat dari {keep['name']}"[:200])
+                n += 1
+    return n
+
+
 def _cover_letter(d: dict, q: dict, n_pages: int) -> bool:
     """Surat pengantar IDX: PDF <= 2 halaman yang punya lampiran `<nama>_lampN.pdf` di antrean."""
     if n_pages > COVER_MAX_PAGES or re.search(r"_lamp\d*\.pdf$", d["name"], re.I):
@@ -500,6 +525,10 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
             q["conc"], q["good_waves"] = None, 0
     if kid:
         q["key_id"] = kid
+    dup = _dedupe(q)                              # rapikan antrean juga saat menunggu kuota
+    if dup:
+        log.info("%d dokumen duplikat di antrean ditandai 'dilewati'.", dup)
+        save_queue(st, q)
     if q.get("retry_after") and datetime.fromisoformat(q["retry_after"]) > now:
         log.info("Kuota Gemini masih menunggu sampai %s.", q["retry_after"])
         return q

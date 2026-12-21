@@ -476,11 +476,30 @@ def requeue(st, tickers: list[str]) -> int:
     return n
 
 
-def extract_pending(st, max_docs: int = 30) -> dict:
+def _key_id() -> str:
+    """Sidik pendek API key (hash, bukan key-nya) untuk mengenali pergantian key."""
+    import hashlib
+    k = os.getenv("GEMINI_API_KEY", "").strip()
+    return hashlib.sha256(k.encode()).hexdigest()[:12] if k else ""
+
+
+def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s: float | None = None) -> dict:
     from concurrent.futures import ThreadPoolExecutor
     q = load_queue(st)
     now = datetime.now(timezone.utc)
     t0 = time.monotonic()
+    kid = _key_id()
+    if q.get("retry_after"):
+        if reset_quota:
+            log.info("Jeda kuota Gemini direset manual (sebelumnya sampai %s).", q["retry_after"])
+            q["retry_after"] = None
+        elif kid and q.get("key_id") and q["key_id"] != kid:
+            log.info("API key Gemini berganti: jeda kuota key lama (sampai %s) diabaikan.", q["retry_after"])
+            q["retry_after"] = None
+        if not q["retry_after"]:
+            q["conc"], q["good_waves"] = None, 0
+    if kid:
+        q["key_id"] = kid
     if q.get("retry_after") and datetime.fromisoformat(q["retry_after"]) > now:
         log.info("Kuota Gemini masih menunggu sampai %s.", q["retry_after"])
         return q
@@ -512,7 +531,7 @@ def extract_pending(st, max_docs: int = 30) -> dict:
     i = 0
     stop = False
     while i < len(todo) and not stop:
-        if time.monotonic() - t0 > BUDGET_S:
+        if time.monotonic() - t0 > (BUDGET_S if budget_s is None else budget_s):
             log.info("Batas waktu putaran tercapai; sisa antrean dilanjutkan putaran berikutnya.")
             break
         wave = []

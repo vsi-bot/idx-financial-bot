@@ -99,8 +99,27 @@ def cmd_ekstrak(args):
     if args.paksa:                       # dokumen yang dilewati (mis. annual report lama) diekstrak atas permintaan
         print(f"Dimasukkan lagi ke antrean: {docs.requeue(st, args.paksa.replace(';', ',').split(','))} dokumen")
     docs.route_support(st, watchlist())
-    q = docs.extract_pending(st, max_docs=args.max)
+    q = docs.extract_pending(st, max_docs=args.max, reset_quota=args.reset_kuota)
+    awal, macet = q.get("pending", 0), False
+    if args.terus:                       # mode terus-menerus: putaran demi putaran sampai antrean habis / kuota habis
+        import time
+        t_end = time.monotonic() + docs.BUDGET_S
+        while q.get("pending", 0) > 0 and not q.get("retry_after"):
+            sisa = t_end - time.monotonic()
+            if sisa < 120:
+                break
+            sebelum = q.get("pending", 0)
+            q = docs.extract_pending(st, max_docs=args.max, budget_s=sisa)
+            if q.get("pending", 0) >= sebelum:
+                macet = True
+                logging.getLogger("ekstrak").info("Putaran ekstraksi tidak mengurangi antrean; berhenti (dilanjutkan siklus terjadwal).")
+                break
     print(f"Antrean ekstraksi: {q.get('pending', 0)} dokumen menunggu; tunggu kuota sampai: {q.get('retry_after') or '-'}")
+    lanjut = bool(args.terus and not macet and q.get("pending", 0) > 0 and not q.get("retry_after") and q.get("pending", 0) < awal)
+    out = os.getenv("GITHUB_OUTPUT")
+    if out:                              # workflow memicu putaran berikutnya bila masih ada antrean & kuota
+        with open(out, "a") as fh:
+            fh.write(f"lanjut={'true' if lanjut else 'false'}\n")
 
 
 def cmd_pratinjau(args):
@@ -162,7 +181,10 @@ def main():
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
-    e.add_argument("--max", type=int, default=30)
+    e.add_argument("--max", type=lambda v: int(v) if str(v).strip().isdigit() else 30, default=30,
+                   help="maksimal dokumen per putaran (bukan angka -> 30)")
+    e.add_argument("--reset-kuota", action="store_true", help="hapus jeda kuota Gemini yang tersimpan")
+    e.add_argument("--terus", action="store_true", help="ekstrak terus sampai antrean habis atau kuota habis")
     e.add_argument("--paksa", default="", help="kode emiten (koma): ekstrak juga dokumen yang dilewati")
     r = sub.add_parser("run-all")
     r.add_argument("--no-scrape", action="store_true")

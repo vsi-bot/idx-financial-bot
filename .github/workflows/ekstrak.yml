@@ -15,10 +15,24 @@ on:
         description: "Kode emiten (pisah koma) yang dokumen 'dilewati'-nya (mis. annual report lama) tetap diekstrak"
         required: false
         default: ""
+      reset_kuota:
+        description: "Hapus jeda kuota Gemini yang tersimpan (mis. setelah ganti API key)"
+        type: boolean
+        required: false
+        default: false
+      terus:
+        description: "Ekstrak terus-menerus sampai antrean habis (berhenti otomatis bila kuota Gemini habis)"
+        type: boolean
+        required: false
+        default: true
 
 concurrency:
   group: ekstrak-dokumen
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write          # untuk memicu putaran berikutnya (mode terus-menerus)
 
 jobs:
   ekstrak:
@@ -39,7 +53,15 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python main.py ekstrak --max "$MAKS" --paksa "$PAKSA"
+      - id: ekstrak
+        run: python main.py ekstrak --max "$MAKS" --paksa "$PAKSA" ${{ inputs.reset_kuota && '--reset-kuota' || '' }} ${{ inputs.terus != false && '--terus' || '' }}
         env:
           MAKS: ${{ inputs.max || '30' }}
           PAKSA: ${{ inputs.paksa }}
+      # Mode terus-menerus: bila antrean masih ada dan kuota belum habis, langsung picu putaran berikutnya.
+      # Antrean habis atau kuota habis -> berhenti; selanjutnya kembali ke siklus terjadwal (Apps Script tiap 5 menit).
+      - if: steps.ekstrak.outputs.lanjut == 'true'
+        run: gh workflow run ekstrak.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

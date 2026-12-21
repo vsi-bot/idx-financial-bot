@@ -508,6 +508,29 @@ def _key_id() -> str:
     return hashlib.sha256(k.encode()).hexdigest()[:12] if k else ""
 
 
+def duet_sync(st, q: dict) -> None:
+    """Jalur Claude Duet: ambil hasil, lepas klaim kedaluwarsa, isi paket baru (kunci per dokumen)."""
+    try:
+        from core import duet_ekstrak
+        if not duet_ekstrak.settings()["enabled"]:
+            return
+        for tk in duet_ekstrak.sync(st, q, priority_order(st, q)):
+            rebuild_index(st, tk)
+        save_queue(st, q)
+    except Exception as e:
+        log.warning("Jalur Claude Duet (ekstrak) dilewati: %s", e)
+
+
+def priority_order(st, q: dict) -> list:
+    """Dokumen yang menunggu, urut prioritas: emiten yang laporannya ditunggu -> jatuh tempo dekat ->
+    dokumen terbaru dulu (annual report lama paling akhir). Dipakai jalur Gemini dan Claude Duet."""
+    waiting = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")]
+    tiers = _ticker_tiers(st, {d["ticker"] for _, d in waiting})
+    waiting.sort(key=lambda x: (tiers.get(x[1]["ticker"], 2), _ar_year(x[1]) is not None and x[1].get("paksa", False),
+                                _neg(_doc_date(x[1]))))
+    return waiting
+
+
 def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s: float | None = None) -> dict:
     from concurrent.futures import ThreadPoolExecutor
     q = load_queue(st)
@@ -529,6 +552,7 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
     if dup:
         log.info("%d dokumen duplikat di antrean ditandai 'dilewati'.", dup)
         save_queue(st, q)
+    duet_sync(st, q)                              # jalur Claude Duet jalan juga saat kuota Gemini habis
     if q.get("retry_after") and datetime.fromisoformat(q["retry_after"]) > now:
         log.info("Kuota Gemini masih menunggu sampai %s.", q["retry_after"])
         return q
@@ -545,11 +569,8 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
     if skipped_ar:
         log.info("%d annual report lama disimpan tanpa ekstraksi.", skipped_ar)
 
-    waiting = [(fid, d) for fid, d in q["docs"].items() if d.get("status") in ("antre", "coba_lagi")]
-    tiers = _ticker_tiers(st, {d["ticker"] for _, d in waiting})
-    # urutan: emiten yang laporannya ditunggu -> jatuh tempo dekat -> dokumen terbaru dulu (annual report lama paling akhir)
-    waiting.sort(key=lambda x: (tiers.get(x[1]["ticker"], 2), _ar_year(x[1]) is not None and x[1].get("paksa", False),
-                                _neg(_doc_date(x[1]))))
+    from core import duet_ekstrak
+    waiting = [(fid, d) for fid, d in priority_order(st, q) if not duet_ekstrak.claimed(d)]
     todo = waiting[:max_docs]
     hdr = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
     pick_model(hdr)                               # sekali di utas utama
@@ -652,7 +673,7 @@ def _neg(datestr: str) -> str:
     return "".join(chr(ord("9") - ord(c) + ord("0")) if c.isdigit() else c for c in datestr) or "~"
 
 
-def _save_result(st, q, fid, d, local, pages, res, now):
+def _save_result(st, q, fid, d, local, pages, res, now, model: str | None = None):
     kind = res.get("jenis") if res.get("jenis") in [k for k, _, _ in KINDS] else d["kind"]
     facts, ok = [], 0
     for f in res.get("fakta", []):
@@ -662,7 +683,7 @@ def _save_result(st, q, fid, d, local, pages, res, now):
         facts.append(f)
         ok += good
     out = {"file": d["name"], "file_id": fid, "ticker": d["ticker"], "jenis": kind, "judul": res.get("judul"),
-           "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": _MODEL_CACHE.get("m", MODEL),
+           "tanggal": res.get("tanggal"), "tahun_laporan": res.get("tahun_laporan"), "model": model or _MODEL_CACHE.get("m", MODEL),
            "diekstrak": now.isoformat(), "halaman_tanpa_teks": sum(1 for p in pages if not p.strip()),
            "fakta": facts}
     path = cfg.WORK_DIR / (re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")

@@ -78,6 +78,10 @@ def export(st, q: dict, order: list) -> int:
         if d["ticker"] not in subs:
             subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
         prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
+        if st.find(folder, f"{fid}.json"):              # paket sudah ada (mis. dari putaran lain) -> jangan dobel
+            d["klaim_claude"] = now.isoformat()
+            n += 1
+            continue
         path = cfg.WORK_DIR / f"duetx_{_safe(fid)}.json"
         path.write_text(json.dumps(_package(fid, d, prompt), ensure_ascii=False, indent=1), encoding="utf-8")
         st.upload(path, folder, f"{fid}.json", "application/json")
@@ -164,6 +168,26 @@ def release(st, q: dict) -> int:
     return len(stale)
 
 
+def tidy(st, q: dict) -> int:
+    """Paket yang tidak lagi dikerjakan (dokumen selesai / klaim lepas) atau salinan ganda -> _diproses."""
+    antrean = st.folder(f"{DIR}/antrean", create=False)
+    if not antrean:
+        return 0
+    now, seen, n = datetime.now(timezone.utc), set(), 0
+    for f in st.list(antrean):
+        if not f["name"].lower().endswith(".json"):
+            continue
+        d = q["docs"].get(f["name"][:-5])
+        live = d and d.get("status") in ("antre", "coba_lagi") and claimed(d, now)
+        if not live or f["name"] in seen:
+            _done(st, f, antrean)
+            n += 1
+        seen.add(f["name"])
+    if n:
+        log.info("%d paket Claude Duet basi/ganda dipindah ke _diproses.", n)
+    return n
+
+
 def sync(st, q: dict, order: list | None = None) -> set:
     """Satu putaran jalur Claude: ambil hasil, lepas klaim kedaluwarsa, isi paket baru."""
     if not settings()["enabled"]:
@@ -171,6 +195,7 @@ def sync(st, q: dict, order: list | None = None) -> set:
     from core import docs
     touched = ingest(st, q)
     release(st, q)
+    tidy(st, q)
     if order is None:
         order = docs.priority_order(st, q)
     export(st, q, order)

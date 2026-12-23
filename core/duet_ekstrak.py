@@ -3,6 +3,7 @@
 Folder Drive `_Sistem/_ClaudeDuet/ekstrak`:
   antrean/KODE__<file_id>.json   paket dari bot (diisi sekali sehari, dikelompokkan per emiten): link PDF, emiten, jenis, prompt & format hasil (sama dengan jalur Gemini)
   hasil/KODE__<file_id>.json     fakta dari Claude Duet -> diverifikasi bot (kutipan dicocokkan ke teks PDF, oleh kode)
+  teks/KODE__<file_id>.teks.json  teks per halaman PDF >= 9,5 MB (pdfplumber yang sama dengan pencocok kutipan)
   _diproses/               paket & hasil yang sudah selesai / kedaluwarsa
 
 Kedua jalur memakai satu antrean (`_Sistem/antrean_ekstrak.json`):
@@ -21,6 +22,8 @@ from core import config as cfg
 
 log = logging.getLogger("duet_ekstrak")
 DIR = f"{cfg.FOLDERS['system']}/_ClaudeDuet/ekstrak"
+TEKS_DIR = f"{DIR}/teks"          # teks per halaman untuk PDF besar (konektor Drive Claude menolak unduhan > 10 MB)
+TEKS_MIN_BYTES = 9_500_000
 
 
 def settings() -> dict:
@@ -49,15 +52,60 @@ def claimed(d: dict, now: datetime | None = None) -> bool:
     return datetime.fromisoformat(t) > now - timedelta(hours=settings()["kunci_jam"])
 
 
-def _package(fid: str, d: dict, prompt: str) -> dict:
+def teks_name(fid: str, d: dict) -> str:
+    return f"{d['ticker']}__{fid}.teks.json"
+
+
+def _pdf_size(st, fid: str, d: dict, cache: dict) -> int:
+    """Ukuran PDF dari daftar isi foldernya (satu panggilan per folder)."""
+    fol = d.get("folder")
+    if fol not in cache:
+        try:
+            cache[fol] = {f["id"]: int(f.get("size") or 0) for f in st.list(fol)}
+        except Exception as e:
+            log.warning("Isi folder %s tidak terbaca untuk cek ukuran: %s", fol, e)
+            cache[fol] = {}
+    return cache[fol].get(fid, 0)
+
+
+def ensure_teks(st, fid: str, d: dict) -> str:
+    """Buat (atau pakai yang ada) KODE__<file_id>.teks.json di ekstrak/teks; kembalikan ID Drive-nya.
+    Teks dari docs.page_texts: pdfplumber extract_text() yang sama dengan pencocok kutipan bot, tanpa OCR.
+    Halaman kosong (hasil scan) tetap disimpan apa adanya."""
+    from core import docs
+    folder = st.folder(TEKS_DIR)
+    name = teks_name(fid, d)
+    ex = st.find(folder, name)
+    if ex:
+        return ex["id"]
+    local = cfg.WORK_DIR / f"duett_{_safe(fid)}.pdf"
+    st.download(fid, local)
+    pages = docs.page_texts(local)
+    out = cfg.WORK_DIR / f"duett_{_safe(fid)}.teks.json"
+    out.write_text(json.dumps({"file_id": fid, "kode": d["ticker"], "nama_file": d["name"],
+                               "jumlah_halaman": len(pages), "halaman": pages}, ensure_ascii=False),
+                   encoding="utf-8")
+    info = st.upload(out, folder, name, "application/json")
+    try:
+        local.unlink()
+    except OSError:
+        pass
+    if not info or not info.get("id"):
+        raise RuntimeError(f"unggah {name} tidak mengembalikan ID")
+    return info["id"]
+
+
+def _package(fid: str, d: dict, prompt: str, teks_id: str = "") -> dict:
     from core import docs
     return {
         "file_id": fid,
         "link_pdf": f"https://drive.google.com/file/d/{fid}/view",
         "kode": d["ticker"], "nama_file": d["name"], "jenis_dugaan": d["kind"],
         "instruksi": prompt,
-        "cara_baca_pdf": ("Unduh PDF utuh (jangan hanya pratinjau 80 halaman), baca per halaman dengan pdfplumber; "
-                          "halaman pertama file = 1. Kutipan disalin persis dari teks halaman itu."),
+        "teks_file_id": teks_id,
+        "cara_baca_pdf": ("Bila teks_file_id terisi (PDF besar), baca file teks itu: halaman[0] = halaman 1, jangan unduh "
+                          "PDF-nya. Bila kosong, unduh PDF utuh (jangan hanya pratinjau 80 halaman), baca per halaman dengan "
+                          "pdfplumber; halaman pertama file = 1. Kutipan disalin persis dari teks halaman itu."),
         "topik_yang_boleh": docs.TOPICS,
         "jenis_yang_boleh": [k for k, _, _ in docs.KINDS] + ["lainnya"],
         "format_hasil": {"file_id": fid, "jenis": "annual_report|pubex|...", "judul": "", "tanggal": "YYYY-MM-DD",
@@ -101,7 +149,7 @@ def export(st, q: dict, order: list, force: bool = False) -> int:
         return 0
     folder = st.folder(f"{DIR}/antrean")
     n = 0
-    subs = {}
+    subs, sizes = {}, {}
     from bot2_extractor import store
     for fid, d in _group(order):
         if n >= room:
@@ -115,9 +163,16 @@ def export(st, q: dict, order: list, force: bool = False) -> int:
             continue
         if d["ticker"] not in subs:
             subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
+        teks_id = ""
+        if _pdf_size(st, fid, d, sizes) >= TEKS_MIN_BYTES:
+            try:
+                teks_id = ensure_teks(st, fid, d)          # teks dulu sampai berhasil, baru paketnya
+            except Exception as e:
+                log.warning("File teks %s gagal dibuat; paket ditunda: %s", d["name"], e)
+                continue
         prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
         path = cfg.WORK_DIR / f"duetx_{_safe(fid)}.json"
-        path.write_text(json.dumps(_package(fid, d, prompt), ensure_ascii=False, indent=1), encoding="utf-8")
+        path.write_text(json.dumps(_package(fid, d, prompt, teks_id), ensure_ascii=False, indent=1), encoding="utf-8")
         st.upload(path, folder, name, "application/json")
         d["klaim_claude"] = now.isoformat()
         n += 1
@@ -129,6 +184,17 @@ def export(st, q: dict, order: list, force: bool = False) -> int:
 
 def _safe(fid: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", fid)[-60:]
+
+
+def _drop_teks(st, fid: str, d: dict | None) -> None:
+    """File teks ikut dipindah ke _diproses setelah paketnya selesai/kedaluwarsa."""
+    if not d:
+        return
+    tf = st.folder(TEKS_DIR, create=False)
+    if tf:
+        f = st.find(tf, teks_name(fid, d))
+        if f:
+            _done(st, f, tf)
 
 
 def _done(st, f: dict, src_folder: str) -> None:
@@ -184,6 +250,8 @@ def ingest(st, q: dict) -> set:
                 pk = st.find(antrean, nm)
                 if pk:
                     _done(st, pk, antrean)
+        if d and d.get("status") == "selesai":
+            _drop_teks(st, fid, d)
     return touched
 
 
@@ -197,6 +265,7 @@ def release(st, q: dict) -> int:
     for fid in stale:
         d = q["docs"][fid]
         d.pop("klaim_claude", None)
+        _drop_teks(st, fid, d)
         if antrean:
             for nm in {pkg_name(fid, d), f"{fid}.json"}:
                 pk = st.find(antrean, nm)
@@ -219,6 +288,8 @@ def tidy(st, q: dict) -> int:
         live = d and d.get("status") in ("antre", "coba_lagi") and claimed(d, now)
         if not live or f["name"] in seen:
             _done(st, f, antrean)
+            if not live:
+                _drop_teks(st, fid_of(f["name"]), d)
             n += 1
         seen.add(f["name"])
     if n:
@@ -238,3 +309,40 @@ def sync(st, q: dict, order: list | None = None) -> set:
         order = docs.priority_order(st, q)
     export(st, q, order)
     return touched
+
+
+def backfill_teks(st, q: dict, only: set | None = None) -> list:
+    """Sekali jalan: paket aktif tanpa teks_file_id untuk PDF besar -> buat file teks, tambahkan teks_file_id ke
+    paket lama (nama paket, status dan klaim tidak berubah; unggah nama sama = isi ditimpa). Kembalikan laporan."""
+    antrean = st.folder(f"{DIR}/antrean", create=False)
+    rep, sizes = [], {}
+    if not antrean:
+        return rep
+    for f in st.list(antrean):
+        if not f["name"].lower().endswith(".json") or (only and f["name"][:-5] not in only):
+            continue
+        fid = fid_of(f["name"])
+        d = q["docs"].get(fid)
+        if not d:
+            rep.append((f["name"], "dokumen tidak ada di antrean"))
+            continue
+        local = cfg.WORK_DIR / f"duetb_{_safe(fid)}.json"
+        st.download(f["id"], local)
+        pkg = json.loads(local.read_text(encoding="utf-8"))
+        if pkg.get("teks_file_id"):
+            rep.append((f["name"], f"sudah ada {pkg['teks_file_id']}"))
+            continue
+        size = _pdf_size(st, fid, d, sizes)
+        if only is None and size < TEKS_MIN_BYTES:
+            continue
+        try:
+            tid = ensure_teks(st, fid, d)
+        except Exception as e:
+            rep.append((f["name"], f"GAGAL membuat teks: {e}"))
+            continue
+        pkg["teks_file_id"] = tid
+        pkg["cara_baca_pdf"] = _package(fid, d, "", tid)["cara_baca_pdf"]
+        local.write_text(json.dumps(pkg, ensure_ascii=False, indent=1), encoding="utf-8")
+        st.upload(local, antrean, f["name"], "application/json")
+        rep.append((f["name"], f"teks {tid} ({size:,} byte)"))
+    return rep

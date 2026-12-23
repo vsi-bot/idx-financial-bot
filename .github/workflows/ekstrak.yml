@@ -20,6 +20,10 @@ on:
         type: boolean
         required: false
         default: false
+      duet_teks:
+        description: "Hanya buat file teks paket Claude Duet: nama paket dipisah koma, atau 'semua' (PDF >= 9,5 MB)"
+        required: false
+        default: ""
       terus:
         description: "Ekstrak terus-menerus sampai antrean habis (berhenti otomatis bila kuota Gemini habis)"
         type: boolean
@@ -53,7 +57,12 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - if: inputs.duet_teks != ''
+        run: python main.py duet-teks --paket "$PAKET"
+        env:
+          PAKET: ${{ inputs.duet_teks == 'semua' && '' || inputs.duet_teks }}
       - id: ekstrak
+        if: inputs.duet_teks == '' || inputs.duet_teks == null
         run: python main.py ekstrak --max "$MAKS" --paksa "$PAKSA" ${{ inputs.reset_kuota && '--reset-kuota' || '' }} ${{ inputs.terus != false && '--terus' || '' }}
         env:
           MAKS: ${{ inputs.max || '30' }}

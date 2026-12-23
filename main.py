@@ -101,6 +101,23 @@ def cmd_process(args, tickers=None):
     return failed
 
 
+def cmd_duet_teks(args):
+    """Sekali jalan: file teks untuk paket Claude Duet yang PDF-nya besar (atau paket yang disebut)."""
+    from core import docs, duet_ekstrak
+    from core.storage import get_storage
+    st = get_storage()
+    q = docs.load_queue(st)
+    only = {x.strip().removesuffix(".json") for x in (args.paket or "").replace("\n", ",").split(",") if x.strip()} or None
+    rep = duet_ekstrak.backfill_teks(st, q, only)
+    for name, msg in rep:
+        print(f"{name}: {msg}")
+    if only:
+        miss = only - {n[:-5] for n, _ in rep}
+        for m in sorted(miss):
+            print(f"{m}: paket tidak ditemukan di folder antrean")
+    print(f"Selesai: {sum(1 for _, m in rep if m.startswith('teks'))} file teks dibuat.")
+
+
 def cmd_ekstrak(args):
     """Dokumen pendukung: pindahkan dari Inbox lalu ekstrak fakta (satu permintaan Gemini per dokumen)."""
     from core import docs
@@ -191,6 +208,8 @@ def main():
     dg.add_argument("--period", required=True)
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
+    dt = sub.add_parser("duet-teks", help="buat file teks untuk paket Claude Duet ber-PDF besar")
+    dt.add_argument("--paket", default="", help="nama paket dipisah koma (kosong = semua paket ber-PDF >= 9,5 MB)")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
     e.add_argument("--max", type=lambda v: int(v) if str(v).strip().isdigit() else 30, default=30,
                    help="maksimal dokumen per putaran (bukan angka -> 30)")
@@ -214,6 +233,8 @@ def main():
             cmd_send(args)
         elif args.cmd == "ekstrak":
             cmd_ekstrak(args)
+        elif args.cmd == "duet-teks":
+            cmd_duet_teks(args)
         elif args.cmd == "pratinjau":
             cmd_pratinjau(args)
         elif args.cmd == "diagnosa":

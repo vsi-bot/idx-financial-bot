@@ -1,8 +1,8 @@
 """Jalur kedua ekstraksi dokumen pendukung: Claude Duet (di samping Gemini API).
 
 Folder Drive `_Sistem/_ClaudeDuet/ekstrak`:
-  antrean/<file_id>.json   paket dari bot: link PDF, emiten, jenis, prompt & format hasil (sama dengan jalur Gemini)
-  hasil/<file_id>.json     fakta dari Claude Duet -> diverifikasi bot (kutipan dicocokkan ke teks PDF, oleh kode)
+  antrean/KODE__<file_id>.json   paket dari bot (diisi sekali sehari, dikelompokkan per emiten): link PDF, emiten, jenis, prompt & format hasil (sama dengan jalur Gemini)
+  hasil/KODE__<file_id>.json     fakta dari Claude Duet -> diverifikasi bot (kutipan dicocokkan ke teks PDF, oleh kode)
   _diproses/               paket & hasil yang sudah selesai / kedaluwarsa
 
 Kedua jalur memakai satu antrean (`_Sistem/antrean_ekstrak.json`):
@@ -25,8 +25,19 @@ DIR = f"{cfg.FOLDERS['system']}/_ClaudeDuet/ekstrak"
 
 def settings() -> dict:
     s = (cfg.SETTINGS.get("claude_duet") or {}).get("ekstrak") or {}
-    return {"enabled": bool(s.get("enabled", False)), "per_putaran": int(s.get("paket_aktif", 10)),
-            "kunci_jam": float(s.get("kunci_jam", 24))}
+    return {"enabled": bool(s.get("enabled", False)), "per_putaran": int(s.get("paket_harian", s.get("paket_aktif", 10))),
+            "kunci_jam": float(s.get("kunci_jam", 24)), "jam_isi": int(s.get("jam_isi_wib", 6))}
+
+
+def pkg_name(fid: str, d: dict) -> str:
+    """Nama paket dikelompokkan per emiten: 'KODE__<file_id>.json' (urut abjad = urut emiten di Drive)."""
+    return f"{d['ticker']}__{fid}.json"
+
+
+def fid_of(name: str) -> str:
+    """file_id dari nama paket/hasil ('KODE__<id>.json' atau '<id>.json')."""
+    base = name[:-5] if name.lower().endswith(".json") else name
+    return base.split("__", 1)[1] if "__" in base else base
 
 
 def claimed(d: dict, now: datetime | None = None) -> bool:
@@ -52,16 +63,38 @@ def _package(fid: str, d: dict, prompt: str) -> dict:
         "format_hasil": {"file_id": fid, "jenis": "annual_report|pubex|...", "judul": "", "tanggal": "YYYY-MM-DD",
                          "tahun_laporan": "", "fakta": [{"topik": "", "kalimat": "", "periode": "", "halaman": 1,
                                                           "kutipan": ""}]},
-        "simpan_ke": f"{DIR}/hasil/{fid}.json",
+        "simpan_ke": f"{DIR}/hasil/{pkg_name(fid, d)}",
         "dibuat": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def export(st, q: dict, order: list) -> int:
-    """Tambah paket sampai jumlah paket aktif = per_putaran. `order` = [(fid, d)] urutan prioritas jalur Gemini."""
+def _group(order: list) -> list:
+    """Urutan prioritas, tetapi dokumen satu emiten dikumpulkan berurutan (emiten diurut menurut dokumen terdepannya)."""
+    by, seq = {}, []
+    for fid, d in order:
+        if d["ticker"] not in by:
+            by[d["ticker"]] = []
+            seq.append(d["ticker"])
+        by[d["ticker"]].append((fid, d))
+    return [x for t in seq for x in by[t]]
+
+
+def due_today(q: dict, now: datetime | None = None) -> bool:
+    """Pengisian harian: sekali per hari (WIB), mulai jam_isi WIB."""
+    now = now or datetime.now(timezone.utc)
+    wib = now + timedelta(hours=7)
+    return wib.hour >= settings()["jam_isi"] and q.get("duet_isi_terakhir") != wib.date().isoformat()
+
+
+def export(st, q: dict, order: list, force: bool = False) -> int:
+    """Sekali sehari: isi antrean Claude Duet sampai `per_putaran` paket aktif, dikelompokkan per emiten.
+    `order` = [(fid, d)] urutan prioritas jalur Gemini."""
     from core import docs
     s = settings()
     now = datetime.now(timezone.utc)
+    if not (force or due_today(q, now)):
+        return 0
+    q["duet_isi_terakhir"] = (now + timedelta(hours=7)).date().isoformat()
     active = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi") and claimed(d, now))
     room = s["per_putaran"] - active
     if room <= 0:
@@ -70,25 +103,27 @@ def export(st, q: dict, order: list) -> int:
     n = 0
     subs = {}
     from bot2_extractor import store
-    for fid, d in order:
+    for fid, d in _group(order):
         if n >= room:
             break
         if d.get("status") not in ("antre", "coba_lagi") or claimed(d, now):
             continue
-        if d["ticker"] not in subs:
-            subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
-        prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
-        if st.find(folder, f"{fid}.json"):              # paket sudah ada (mis. dari putaran lain) -> jangan dobel
+        name = pkg_name(fid, d)
+        if st.find(folder, name):                     # paket sudah ada (mis. dari putaran lain) -> jangan dobel
             d["klaim_claude"] = now.isoformat()
             n += 1
             continue
+        if d["ticker"] not in subs:
+            subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
+        prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
         path = cfg.WORK_DIR / f"duetx_{_safe(fid)}.json"
         path.write_text(json.dumps(_package(fid, d, prompt), ensure_ascii=False, indent=1), encoding="utf-8")
-        st.upload(path, folder, f"{fid}.json", "application/json")
+        st.upload(path, folder, name, "application/json")
         d["klaim_claude"] = now.isoformat()
         n += 1
     if n:
-        log.info("%d dokumen dipaketkan untuk Claude Duet.", n)
+        log.info("%d dokumen (%d emiten) dipaketkan untuk Claude Duet hari ini.", n,
+                 len({q["docs"][f]["ticker"] for f, d in order if d.get("klaim_claude") == now.isoformat()}))
     return n
 
 
@@ -115,7 +150,7 @@ def ingest(st, q: dict) -> set:
     for f in st.list(hasil):
         if not f["name"].lower().endswith(".json"):
             continue
-        fid = f["name"][:-5]
+        fid = fid_of(f["name"])
         d = q["docs"].get(fid)
         try:
             lj = cfg.WORK_DIR / f"duetr_{_safe(fid)}.json"
@@ -144,10 +179,11 @@ def ingest(st, q: dict) -> set:
                 log.warning("Verifikasi hasil Claude %s gagal: %s", d["name"], e)
                 continue                                  # coba lagi putaran berikutnya
         _done(st, f, hasil)
-        if antrean:
-            pk = st.find(antrean, f["name"])
-            if pk:
-                _done(st, pk, antrean)
+        if antrean and d:
+            for nm in {pkg_name(fid, d), f"{fid}.json"}:
+                pk = st.find(antrean, nm)
+                if pk:
+                    _done(st, pk, antrean)
     return touched
 
 
@@ -159,11 +195,13 @@ def release(st, q: dict) -> int:
         return 0
     antrean = st.folder(f"{DIR}/antrean", create=False)
     for fid in stale:
-        q["docs"][fid].pop("klaim_claude", None)
+        d = q["docs"][fid]
+        d.pop("klaim_claude", None)
         if antrean:
-            pk = st.find(antrean, f"{fid}.json")
-            if pk:
-                _done(st, pk, antrean)
+            for nm in {pkg_name(fid, d), f"{fid}.json"}:
+                pk = st.find(antrean, nm)
+                if pk:
+                    _done(st, pk, antrean)
     log.info("%d paket Claude Duet kedaluwarsa; dokumennya kembali ke antrean umum.", len(stale))
     return len(stale)
 
@@ -177,7 +215,7 @@ def tidy(st, q: dict) -> int:
     for f in st.list(antrean):
         if not f["name"].lower().endswith(".json"):
             continue
-        d = q["docs"].get(f["name"][:-5])
+        d = q["docs"].get(fid_of(f["name"]))
         live = d and d.get("status") in ("antre", "coba_lagi") and claimed(d, now)
         if not live or f["name"] in seen:
             _done(st, f, antrean)

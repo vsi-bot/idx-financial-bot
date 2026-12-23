@@ -162,7 +162,7 @@ learning:
 send_window:
   start: "07:00"              # pesan Discord hanya dikirim pada jam ini (WIB) ...
   end: "17:30"                # ... sampai jam ini; di luar itu antrean menunggu (kecuali run manual dengan 'force')
-  hold_until: "2026-12-25"    # rilis Discord DITAHAN sampai tanggal ini (permintaan 18 Des: tahan seminggu). Kosongkan untuk membuka.
+  hold_until: "2027-01-05"    # rilis Discord DITAHAN sampai tanggal ini (18 Des: tahan seminggu; 23 Des: diperpanjang ke 5 Jan). Kosongkan untuk membuka.
 
 claude_manual:
   # Emiten yang narasinya ditulis Claude lewat chat (semi-manual, langganan Team).

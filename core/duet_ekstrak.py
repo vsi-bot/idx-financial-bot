@@ -134,17 +134,22 @@ def due_today(q: dict, now: datetime | None = None) -> bool:
     return wib.hour >= settings()["jam_isi"] and q.get("duet_isi_terakhir") != wib.date().isoformat()
 
 
-def export(st, q: dict, order: list, force: bool = False) -> int:
+def export(st, q: dict, order: list, force: bool = False, jumlah: int | None = None,
+           budget_s: float | None = None, on_progress=None) -> int:
     """Sekali sehari: isi antrean Claude Duet sampai `per_putaran` paket aktif, dikelompokkan per emiten.
+    force + jumlah: tambah `jumlah` paket baru sekarang (di luar jadwal harian).
     `order` = [(fid, d)] urutan prioritas jalur Gemini."""
+    import time
     from core import docs
     s = settings()
     now = datetime.now(timezone.utc)
+    t0 = time.monotonic()
     if not (force or due_today(q, now)):
         return 0
-    q["duet_isi_terakhir"] = (now + timedelta(hours=7)).date().isoformat()
+    if not force:
+        q["duet_isi_terakhir"] = (now + timedelta(hours=7)).date().isoformat()
     active = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi") and claimed(d, now))
-    room = s["per_putaran"] - active
+    room = jumlah if jumlah else s["per_putaran"] - active
     if room <= 0:
         return 0
     folder = st.folder(f"{DIR}/antrean")
@@ -153,6 +158,9 @@ def export(st, q: dict, order: list, force: bool = False) -> int:
     from bot2_extractor import store
     for fid, d in _group(order):
         if n >= room:
+            break
+        if budget_s and time.monotonic() - t0 > budget_s:
+            log.info("Batas waktu pengisian tercapai; sisa paket diisi pada pengisian berikutnya.")
             break
         if d.get("status") not in ("antre", "coba_lagi") or claimed(d, now):
             continue
@@ -176,6 +184,8 @@ def export(st, q: dict, order: list, force: bool = False) -> int:
         st.upload(path, folder, name, "application/json")
         d["klaim_claude"] = now.isoformat()
         n += 1
+        if on_progress and n % 10 == 0:
+            on_progress()                               # simpan klaim berkala (PDF besar butuh waktu)
     if n:
         log.info("%d dokumen (%d emiten) dipaketkan untuk Claude Duet hari ini.", n,
                  len({q["docs"][f]["ticker"] for f, d in order if d.get("klaim_claude") == now.isoformat()}))

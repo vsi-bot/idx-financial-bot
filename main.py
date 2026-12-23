@@ -118,6 +118,22 @@ def cmd_duet_teks(args):
     print(f"Selesai: {sum(1 for _, m in rep if m.startswith('teks'))} file teks dibuat.")
 
 
+def cmd_duet_isi(args):
+    """Tambah paket Claude Duet sekarang (di luar pengisian harian 06.00 WIB)."""
+    from core import docs, duet_ekstrak
+    from core.storage import get_storage
+    st = get_storage()
+    q = docs.load_queue(st)
+    duet_ekstrak.release(st, q)
+    duet_ekstrak.tidy(st, q)
+    order = docs.priority_order(st, q)
+    n = duet_ekstrak.export(st, q, order, force=True, jumlah=args.jumlah, budget_s=95 * 60,
+                            on_progress=lambda: docs.save_queue(st, q))
+    docs.save_queue(st, q)
+    aktif = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi") and duet_ekstrak.claimed(d))
+    print(f"Paket Claude Duet ditambah: {n}; total paket aktif: {aktif}")
+
+
 def cmd_ekstrak(args):
     """Dokumen pendukung: pindahkan dari Inbox lalu ekstrak fakta (satu permintaan Gemini per dokumen)."""
     from core import docs
@@ -208,6 +224,8 @@ def main():
     dg.add_argument("--period", required=True)
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
+    di = sub.add_parser("duet-isi", help="tambah paket Claude Duet sekarang")
+    di.add_argument("--jumlah", type=int, default=100)
     dt = sub.add_parser("duet-teks", help="buat file teks untuk paket Claude Duet ber-PDF besar")
     dt.add_argument("--paket", default="", help="nama paket dipisah koma (kosong = semua paket ber-PDF >= 9,5 MB)")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
@@ -235,6 +253,8 @@ def main():
             cmd_ekstrak(args)
         elif args.cmd == "duet-teks":
             cmd_duet_teks(args)
+        elif args.cmd == "duet-isi":
+            cmd_duet_isi(args)
         elif args.cmd == "pratinjau":
             cmd_pratinjau(args)
         elif args.cmd == "diagnosa":

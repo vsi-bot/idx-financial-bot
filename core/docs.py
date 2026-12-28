@@ -19,6 +19,7 @@ import re
 import time
 from datetime import date, datetime, timedelta, timezone
 
+from core import antrean
 from core import config as cfg
 
 log = logging.getLogger(__name__)
@@ -78,12 +79,16 @@ def _first_text(local, pages=3) -> str:
 
 # ------------------------------------------------------------------ antrean
 def load_queue(st) -> dict:
-    return st.read_json(F["system"], QUEUE, default=None) or {"docs": {}, "retry_after": None}
+    return antrean.muat(st, F["system"], QUEUE)
 
 
 def save_queue(st, q: dict) -> None:
-    q["pending"] = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi"))
-    st.write_json(F["system"], QUEUE, q)
+    """Digabung dengan versi terbaru di Drive, supaya perubahan workflow lain tidak tertimpa (core/antrean.py)."""
+    antrean.simpan(st, F["system"], QUEUE, q)
+
+
+def refresh_queue(st, q: dict) -> None:
+    antrean.segarkan(st, F["system"], QUEUE, q)
 
 
 def route_support(st, wl: dict) -> list[str]:
@@ -588,6 +593,8 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
         while i < len(todo) and len(wave) < conc:
             fid, d = todo[i]
             i += 1
+            if d.get("status") not in ("antre", "coba_lagi") or duet_ekstrak.claimed(d):
+                continue                          # sementara itu sudah dituntaskan/diambil jalur lain
             fname = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
             try:                                  # sudah pernah diekstrak (antrean sempat tidak tersimpan)? lewati
                 if st.find(d["folder"], fname):

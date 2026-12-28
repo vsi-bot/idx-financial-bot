@@ -24,6 +24,9 @@ log = logging.getLogger("duet_ekstrak")
 DIR = f"{cfg.FOLDERS['system']}/_ClaudeDuet/ekstrak"
 TEKS_DIR = f"{DIR}/teks"          # teks per halaman untuk PDF besar (konektor Drive Claude menolak unduhan > 10 MB)
 TEKS_MIN_BYTES = 9_500_000
+SIMPAN_TIAP = 5                   # hasil Claude: antrean disimpan tiap 5 dokumen, baru file hasilnya dipindah
+KLAIM_TIAP = 10                   # paket baru: klaim 10 dokumen disimpan dulu, baru paketnya diunggah
+YATIM_JAM = 2.0                   # klaim tanpa paket maupun hasil selama ini -> dicek dan dibereskan
 
 
 def settings() -> dict:
@@ -135,60 +138,84 @@ def due_today(q: dict, now: datetime | None = None) -> bool:
 
 
 def export(st, q: dict, order: list, force: bool = False, jumlah: int | None = None,
-           budget_s: float | None = None, on_progress=None) -> int:
+           budget_s: float | None = None) -> int:
     """Sekali sehari: isi antrean Claude Duet sampai `per_putaran` paket aktif, dikelompokkan per emiten.
     force + jumlah: tambah `jumlah` paket baru sekarang (di luar jadwal harian).
-    `order` = [(fid, d)] urutan prioritas jalur Gemini."""
+    `order` = [(fid, d)] urutan prioritas jalur Gemini.
+    Klaim disimpan SEBELUM paketnya diunggah: paket tanpa klaim dianggap basi dan dipindah oleh tidy()."""
     import time
     from core import docs
     s = settings()
     now = datetime.now(timezone.utc)
     t0 = time.monotonic()
-    if not (force or due_today(q, now)):
-        return 0
     if not force:
+        if not due_today(q, now):
+            return 0
         q["duet_isi_terakhir"] = (now + timedelta(hours=7)).date().isoformat()
+        docs.save_queue(st, q)                        # proses lain tidak ikut mengisi hari ini
     active = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi") and claimed(d, now))
     room = jumlah if jumlah else s["per_putaran"] - active
     if room <= 0:
         return 0
     folder = st.folder(f"{DIR}/antrean")
+    subs, sizes, tickers, siap = {}, {}, set(), []
     n = 0
-    subs, sizes = {}, {}
     from bot2_extractor import store
+
+    def kirim() -> int:
+        """Klaim -> simpan -> unggah paket yang sudah disiapkan."""
+        stamp = datetime.now(timezone.utc).isoformat()
+        for _, d, _, _ in siap:
+            d["klaim_claude"] = stamp
+        docs.save_queue(st, q)
+        ok, gagal = 0, False
+        for fid, d, name, path in siap:
+            if d.get("status") not in ("antre", "coba_lagi"):
+                continue                              # baru saja dituntaskan jalur lain
+            try:
+                if path is not None:
+                    st.upload(path, folder, name, "application/json")
+                ok += 1
+                tickers.add(d["ticker"])
+            except Exception as e:
+                log.warning("Paket %s gagal diunggah; klaim dilepas: %s", d["name"], e)
+                d.pop("klaim_claude", None)
+                gagal = True
+        if gagal:
+            docs.save_queue(st, q)
+        siap.clear()
+        return ok
+
     for fid, d in _group(order):
-        if n >= room:
+        if n + len(siap) >= room:
             break
         if budget_s and time.monotonic() - t0 > budget_s:
             log.info("Batas waktu pengisian tercapai; sisa paket diisi pada pengisian berikutnya.")
             break
-        if d.get("status") not in ("antre", "coba_lagi") or claimed(d, now):
+        if d.get("status") not in ("antre", "coba_lagi") or claimed(d):
             continue
         name = pkg_name(fid, d)
-        if st.find(folder, name):                     # paket sudah ada (mis. dari putaran lain) -> jangan dobel
-            d["klaim_claude"] = now.isoformat()
-            n += 1
-            continue
-        if d["ticker"] not in subs:
-            subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
-        teks_id = ""
-        if _pdf_size(st, fid, d, sizes) >= TEKS_MIN_BYTES:
-            try:
-                teks_id = ensure_teks(st, fid, d)          # teks dulu sampai berhasil, baru paketnya
-            except Exception as e:
-                log.warning("File teks %s gagal dibuat; paket ditunda: %s", d["name"], e)
-                continue
-        prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
-        path = cfg.WORK_DIR / f"duetx_{_safe(fid)}.json"
-        path.write_text(json.dumps(_package(fid, d, prompt, teks_id), ensure_ascii=False, indent=1), encoding="utf-8")
-        st.upload(path, folder, name, "application/json")
-        d["klaim_claude"] = now.isoformat()
-        n += 1
-        if on_progress and n % 10 == 0:
-            on_progress()                               # simpan klaim berkala (PDF besar butuh waktu)
+        path = None
+        if not st.find(folder, name):                 # paket sudah ada (mis. dari putaran lain) -> cukup diklaim
+            if d["ticker"] not in subs:
+                subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
+            teks_id = ""
+            if _pdf_size(st, fid, d, sizes) >= TEKS_MIN_BYTES:
+                try:
+                    teks_id = ensure_teks(st, fid, d)          # teks dulu sampai berhasil, baru paketnya
+                except Exception as e:
+                    log.warning("File teks %s gagal dibuat; paket ditunda: %s", d["name"], e)
+                    continue
+            prompt = docs._prompt(d["ticker"], d["kind"], cfg.sector_questions(subs[d["ticker"]]))
+            path = cfg.WORK_DIR / f"duetx_{_safe(fid)}.json"
+            path.write_text(json.dumps(_package(fid, d, prompt, teks_id), ensure_ascii=False, indent=1), encoding="utf-8")
+        siap.append((fid, d, name, path))
+        if len(siap) >= KLAIM_TIAP:
+            n += kirim()
+    if siap:
+        n += kirim()
     if n:
-        log.info("%d dokumen (%d emiten) dipaketkan untuk Claude Duet hari ini.", n,
-                 len({q["docs"][f]["ticker"] for f, d in order if d.get("klaim_claude") == now.isoformat()}))
+        log.info("%d dokumen (%d emiten) dipaketkan untuk Claude Duet hari ini.", n, len(tickers))
     return n
 
 
@@ -215,17 +242,38 @@ def _done(st, f: dict, src_folder: str) -> None:
 
 
 def ingest(st, q: dict) -> set:
-    """hasil/*.json -> verifikasi kutipan ke PDF -> .facts.json di folder emiten. Mengembalikan emiten yang berubah."""
+    """hasil/*.json -> verifikasi kutipan ke PDF -> .facts.json di folder emiten. Mengembalikan emiten yang berubah.
+    Status disimpan dulu, baru file hasil & paketnya dipindah: bila putaran terputus, hasilnya terbaca lagi."""
     from core import docs
     touched = set()
     hasil = st.folder(f"{DIR}/hasil", create=False)
     if not hasil:
         return touched
     antrean = st.folder(f"{DIR}/antrean", create=False)
+    files = [f for f in st.list(hasil) if f["name"].lower().endswith(".json")]
+    if not files:
+        return touched
+    docs.refresh_queue(st, q)
     now = datetime.now(timezone.utc)
-    for f in st.list(hasil):
-        if not f["name"].lower().endswith(".json"):
-            continue
+    beres = []
+
+    def tutup():
+        """Simpan status, lalu bereskan file hasil, paket, dan teksnya."""
+        if not beres:
+            return
+        docs.save_queue(st, q)
+        for f, fid, d in beres:
+            _done(st, f, hasil)
+            if antrean and d:
+                for nm in {pkg_name(fid, d), f"{fid}.json"}:
+                    pk = st.find(antrean, nm)
+                    if pk:
+                        _done(st, pk, antrean)
+            if d and d.get("status") == "selesai":
+                _drop_teks(st, fid, d)
+        beres.clear()
+
+    for f in files:
         fid = fid_of(f["name"])
         d = q["docs"].get(fid)
         try:
@@ -254,19 +302,17 @@ def ingest(st, q: dict) -> set:
             except Exception as e:
                 log.warning("Verifikasi hasil Claude %s gagal: %s", d["name"], e)
                 continue                                  # coba lagi putaran berikutnya
-        _done(st, f, hasil)
-        if antrean and d:
-            for nm in {pkg_name(fid, d), f"{fid}.json"}:
-                pk = st.find(antrean, nm)
-                if pk:
-                    _done(st, pk, antrean)
-        if d and d.get("status") == "selesai":
-            _drop_teks(st, fid, d)
+        beres.append((f, fid, d))
+        if len(beres) >= SIMPAN_TIAP:
+            tutup()
+    tutup()
     return touched
 
 
 def release(st, q: dict) -> int:
     """Klaim kedaluwarsa: paket dipindah ke _diproses, dokumen kembali ke antrean umum."""
+    from core import docs
+    docs.refresh_queue(st, q)
     now = datetime.now(timezone.utc)
     stale = [fid for fid, d in q["docs"].items() if d.get("klaim_claude") and not claimed(d, now)]
     if not stale:
@@ -290,8 +336,11 @@ def tidy(st, q: dict) -> int:
     antrean = st.folder(f"{DIR}/antrean", create=False)
     if not antrean:
         return 0
+    from core import docs
+    files = st.list(antrean)
+    docs.refresh_queue(st, q)                 # SESUDAH daftar paket: klaim paket di daftar itu pasti sudah tersimpan
     now, seen, n = datetime.now(timezone.utc), set(), 0
-    for f in st.list(antrean):
+    for f in files:
         if not f["name"].lower().endswith(".json"):
             continue
         d = q["docs"].get(fid_of(f["name"]))
@@ -307,12 +356,53 @@ def tidy(st, q: dict) -> int:
     return n
 
 
+def pulihkan(st, q: dict) -> tuple[int, int]:
+    """Dokumen berklaim yang paket dan hasilnya sudah tidak ada (catatannya pernah tertimpa): bila .facts.json-nya
+    sudah ada di folder emiten -> 'selesai'; bila tidak -> klaim dilepas, kembali ke antrean umum."""
+    from core import docs
+    now = datetime.now(timezone.utc)
+    ada = set()
+    for sub in ("antrean", "hasil"):
+        fol = st.folder(f"{DIR}/{sub}", create=False)
+        ada |= {fid_of(f["name"]) for f in (st.list(fol) if fol else [])}
+    docs.refresh_queue(st, q)
+    batas = now - timedelta(hours=YATIM_JAM)
+    selesai = lepas = 0
+    for fid, d in list(q["docs"].items()):
+        if fid in ada or d.get("status") not in ("antre", "coba_lagi") or not d.get("klaim_claude") \
+                or datetime.fromisoformat(d["klaim_claude"]) > batas:
+            continue
+        try:
+            f = st.find(d["folder"], re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")
+            if f:
+                lj = cfg.WORK_DIR / f"duetf_{_safe(fid)}.json"
+                st.download(f["id"], lj)
+                doc = json.loads(lj.read_text(encoding="utf-8"))
+                fk = doc.get("fakta") or []
+                d.update(status="selesai", jenis=doc.get("jenis") or d["kind"], facts=len(fk),
+                         verified=sum(1 for x in fk if x.get("terverifikasi")),
+                         done=doc.get("diekstrak") or now.isoformat(), vver=docs.VVER)
+                d.pop("error", None)
+                selesai += 1
+            else:
+                lepas += 1
+            d.pop("klaim_claude", None)
+        except Exception as e:
+            log.warning("Status %s belum bisa dipulihkan: %s", d["name"], e)
+    if selesai or lepas:
+        docs.save_queue(st, q)
+        log.info("Catatan antrean dipulihkan: %d dokumen ternyata sudah selesai, %d klaim tanpa paket dilepas.",
+                 selesai, lepas)
+    return selesai, lepas
+
+
 def sync(st, q: dict, order: list | None = None) -> set:
     """Satu putaran jalur Claude: ambil hasil, lepas klaim kedaluwarsa, isi paket baru."""
     if not settings()["enabled"]:
         return set()
     from core import docs
     touched = ingest(st, q)
+    pulihkan(st, q)
     release(st, q)
     tidy(st, q)
     if order is None:

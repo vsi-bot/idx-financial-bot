@@ -308,6 +308,8 @@ Setiap kali kode `DriveBridge.gs` diubah, buat versi deployment baru (Deploy →
 - Taruh PDF di `Inbox`. Nama/isi yang mengandung "annual report", "laporan tahunan", "public expose", "paparan publik",
   "presentation", "siaran pers" dsb. dikenali sebagai dokumen pendukung, dicocokkan ke kode saham, lalu dipindah ke
   `Emiten/KODE/Dokumen Pendukung` dan masuk antrean `_Sistem/antrean_ekstrak.json`.
+  Antrean ditulis dua workflow yang bisa jalan bersamaan; `core/antrean.py` menggabungkan perubahan keduanya saat menyimpan
+  (uji: `python tests/test_antrean.py`).
 - Workflow **Ekstrak dokumen pendukung** (`.github/workflows/ekstrak.yml`, perintah `python main.py ekstrak`) dipicu
   Apps Script `InboxWatcher.gs` tiap 5 menit, 24 jam. Satu permintaan Gemini per dokumen (PDF utuh). Kuota habis
   (HTTP 429) = antrean menunggu sampai `retry_after`, lalu dicoba lagi otomatis.

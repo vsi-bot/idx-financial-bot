@@ -1,7 +1,9 @@
 """Jembatan bot <-> Claude Duet lewat folder Drive `_Sistem/_ClaudeDuet`.
 
   antrean/KODE_PERIODE.json   paket bahan ringkas dari bot (angka, fakta terverifikasi, slot alasan, aturan)
-  hasil/KODE_PERIODE.json     narasi Duet (ID & EN) -> diperiksa bot sebelum dipakai
+  hasil/KODE_PERIODE.json     narasi Duet (isi Bahasa Indonesia + judul Inggris, versi 2) -> diperiksa bot
+  hasil/_ditolak/             narasi yang gagal pemeriksaan; paketnya diperbarui dengan 'evaluasi_sebelumnya'
+                              sehingga Duet menulis ulang (C23)
   evaluasi/*.json             masukan Duet untuk bot -> Pelacak Masalah (+ tindakan otomatis yang aman)
 
 Claude Duet HANYA menulis narasi. Semua angka di narasi wajib berasal dari paket (toleransi 5%); alasan dari luar
@@ -18,7 +20,7 @@ from core import config as cfg
 
 log = logging.getLogger(__name__)
 DIR = f"{cfg.FOLDERS['system']}/_ClaudeDuet"
-VERSION = 1
+VERSION = 2
 TOL = 0.05                 # toleransi nominal (aturan 5%)
 BANNED = re.compile(r"\b(AI|A\.I\.|Claude|ChatGPT|Gemini|kecerdasan buatan|artificial intelligence|otomatis|"
                     r"automatically generated|rekomendasi|recommendation|target harga|target price|BUY|SELL|HOLD)\b",
@@ -77,6 +79,11 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
         log.info("%s: stock info belum lengkap: %s", data["ticker"], e)
         info = {}
     hl = [title] + [p for p in paras if p and not p.startswith("**Perlu")]
+    try:                                           # NIM versi emiten (sama dengan yang tampil di laporan)
+        from bot3_narrator import report_v2
+        report_v2.apply_company_nim(st, data, P, table)
+    except Exception as e:
+        log.info("%s: NIM emiten tidak dipakai di paket: %s", data["ticker"], e)
     pkg = build_package(data, P, table, info, facts, hl)
     return write_package(st, pkg)
 
@@ -110,6 +117,11 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
                      "tumbuh_pct": [None if not isinstance(g, (int, float)) else
                                     (round(g * 100, 1) if r.get("fmt") != "pct" else round(g / 100, 1))
                                     for g in r.get("growth") or []]})
+    ratios = []                                   # rasio utama 5 kolom (sama dengan Performance Summary), dalam %
+    for r in table.get("rows") or []:
+        if r.get("fmt") == "pct" and r.get("key") and r.get("vals") and r["vals"][1] is not None:
+            ratios.append({"k": r["key"], "pos": r["label"],
+                           "nilai": [None if x is None else round(x * 100, 2) for x in r["vals"]]})
     st3 = statements.build(data, P)
     def _g(a, b):
         return None if a in (None, 0) or b is None else round((b / a - 1) * 100 * (1 if a > 0 else -1), 1)
@@ -131,6 +143,7 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
         "templat": data["template"], "mata_uang": cur, "satuan": unit_header(cur), "pembagi": div,
         "kolom_tabel": v["cols"],
         "tabel": rows, "tiga_laporan": tiga,
+        "rasio_utama": {"kolom": table.get("cols"), "baris": ratios},
         "saham": {k: _round(info.get(k)) for k in ("price", "price_date", "shares", "mcap", "per", "pbv",
                                                    "free_float", "low52", "high52") if info.get(k) is not None},
         "fakta": [{"no": i + 1, "teks": f.get("text") or f.get("teks"), "sumber": f.get("source") or f.get("sumber"),
@@ -138,9 +151,14 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
         "alasan_dibutuhkan": slots,
         "highlight_bot": highlight,
         "aturan": [
-            "Tulis dua versi: 'id' (Bahasa Indonesia baku) dan 'en' (English, profesional, tata bahasa tingkat mahir).",
-            "Judul 5-7 kata per bahasa yang menangkap inti kinerja; tanpa kode saham.",
-            "5-7 poin, masing-masing berjudul; jelaskan KENAPA setiap pos di 'alasan_dibutuhkan' naik/turun.",
+            "Isi laporan dalam Bahasa Indonesia baku (EYD), gaya analis riset berpengalaman: lugas, ceritanya kuat, "
+            "jelaskan KENAPA, mudah dipahami nasabah ritel. Hindari kalimat panjang berbelit dan istilah yang tidak perlu.",
+            "'judul_en': judul utama dalam bahasa Inggris, 5-7 kata, menangkap inti kinerja; tanpa kode saham.",
+            "5-7 poin, masing-masing berjudul; jelaskan KENAPA setiap pos di 'alasan_dibutuhkan' naik/turun. "
+            "Panjang total poin maksimal 380 kata agar muat di halaman 1.",
+            "Halaman 2: 'profil' (1 paragraf: bisnis utama, posisi, pemegang saham pengendali bila ada di fakta), "
+            "'kejadian' (positif / perhatian / permasalahan; tiap butir 1 kalimat, kosongkan bila tidak ada), "
+            "'prospek' (target, rencana, panduan manajemen dari fakta). Semua wajib bersumber (catatan kaki).",
             "Angka hanya dari paket ini (tabel, tiga_laporan, saham, fakta). Jangan menghitung angka baru.",
             "Alasan dari luar laporan keuangan wajib bernomor pangkat seperti ¹⁾ dan dicantumkan di 'catatan_kaki' "
             "(nama dokumen/media + tanggal). Fakta paket boleh dikutip; berita boleh dicari untuk validasi.",
@@ -148,9 +166,10 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
             "Tanpa rekomendasi, target harga, atau penyebutan AI/otomatis. Gaya analis berpengalaman, to the point.",
             "Pola kalimat: 'naik sebesar X% YoY menjadi [nilai]'. Tanpa kata 'hanya'.",
         ],
-        "format_hasil": {"kode": "KODE", "periode": "LABEL",
-                         "id": {"judul": "...", "poin": [{"judul": "...", "isi": "..."}], "catatan_kaki": ["¹⁾ ..."]},
-                         "en": {"judul": "...", "poin": [{"judul": "...", "isi": "..."}], "catatan_kaki": ["¹⁾ ..."]},
+        "format_hasil": {"kode": "KODE", "periode": "LABEL", "judul_en": "Five To Seven Word English Headline",
+                         "id": {"poin": [{"judul": "...", "isi": "..."}], "catatan_kaki": ["¹⁾ ..."]},
+                         "profil": "...", "kejadian": {"positif": ["..."], "perhatian": ["..."], "permasalahan": []},
+                         "prospek": ["..."], "catatan_kaki_hal2": ["³⁾ ..."],
                          "evaluasi": [{"jenis": "angka_janggal|pemetaan_akun|rumus_kode", "lokasi": "...",
                                        "masalah": "...", "usulan": "..."}]},
         "simpan_ke": f"_Sistem/_ClaudeDuet/hasil/{key(data['ticker'], P)}.json",
@@ -241,6 +260,8 @@ def _allowed(pkg: dict) -> dict:
         else:
             amt += [v * div for v in vals]
             num += vals
+    for r in (pkg.get("rasio_utama") or {}).get("baris", []):
+        pct += [v for v in r.get("nilai") or [] if v is not None]
     for sec in pkg.get("tiga_laporan", []):
         for row in sec["baris"]:
             amt += [v * div for v in row[1:-2] if v is not None]
@@ -261,15 +282,52 @@ def _allowed(pkg: dict) -> dict:
     return {k: [abs(v) for v in lst if v] for k, lst in (("pct", pct), ("amt", amt), ("num", num), ("mult", mult))}
 
 
+def headline(result: dict) -> str:
+    """Judul utama (Inggris). Versi 1 (dua bahasa) memakai en.judul."""
+    return (result.get("judul_en") or (result.get("en") or {}).get("judul") or "").strip()
+
+
+def page2_texts(result: dict) -> list[str]:
+    k = result.get("kejadian") or {}
+    out = [result.get("profil") or ""]
+    for grp in ("positif", "perhatian", "permasalahan"):
+        out += [x for x in (k.get(grp) or []) if isinstance(x, str)]
+    out += [x for x in (result.get("prospek") or []) if isinstance(x, str)]
+    return [x for x in out if x]
+
+
 def check(result: dict, pkg: dict) -> list[str]:
-    """Daftar pelanggaran (kosong = lolos)."""
+    """Daftar pelanggaran (kosong = lolos). Versi 2: isi Indonesia + judul Inggris + halaman 2 (opsional)."""
     errs = []
     allowed = _allowed(pkg)
-    for lang in ("id", "en"):
-        part = result.get(lang) or {}
-        title = (part.get("judul") or "").strip()
-        n = len(re.findall(r"[\wÀ-ÿ%.,'-]+", title))
+    v2 = "judul_en" in result or "en" not in result
+    langs = ("id",) if v2 else ("id", "en")
+    if v2:
+        n = len(re.findall(r"[\wÀ-ÿ%.,'-]+", headline(result)))
         if not 5 <= n <= 7:
+            errs.append(f"judul_en harus 5-7 kata (sekarang {n})")
+        if BANNED.search(headline(result)):
+            errs.append("kata terlarang di judul_en")
+        notes2 = " ".join(result.get("catatan_kaki_hal2") or []) + " " + " ".join(
+            (result.get("id") or {}).get("catatan_kaki") or [])
+        for txt in page2_texts(result):
+            if BANNED.search(txt):
+                errs.append(f"halaman 2: kata terlarang '{BANNED.search(txt).group(0)}'")
+            for mk in MARK_RE.findall(txt):
+                if f"{mk}⁾" not in notes2:
+                    errs.append(f"halaman 2: catatan kaki {mk}⁾ tidak ada")
+            for v, kind, rnd in _nums(txt, "id", keep_small=False, tagged="full"):
+                v = abs(v)
+                if kind == "pct" and v < 0.05:
+                    continue
+                tol = (lambda a: max(0.15, rnd)) if kind == "pct" else (lambda a: max(TOL * a, rnd, 0.051))
+                if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
+                    errs.append(f"halaman 2: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
+    for lang in langs:
+        part = result.get(lang) or {}
+        title = (part.get("judul") or "").strip() if not v2 else headline(result)
+        n = len(re.findall(r"[\wÀ-ÿ%.,'-]+", title))
+        if not v2 and not 5 <= n <= 7:
             errs.append(f"{lang}: judul harus 5-7 kata (sekarang {n})")
         poin = part.get("poin") or []
         if not poin:
@@ -291,9 +349,32 @@ def check(result: dict, pkg: dict) -> list[str]:
                 tol = (lambda a: max(0.15, rnd)) if kind == "pct" else (lambda a: max(TOL * a, rnd, 0.051))
                 if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
                     errs.append(f"{lang}: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
-        if BANNED.search(title):
+        if not v2 and BANNED.search(title):
             errs.append(f"{lang}: kata terlarang di judul")
     return errs[:20]
+
+
+def send_back(st, kode, P, pkg: dict | None, why: str) -> bool:
+    """C23: narasi yang gagal pemeriksaan dipindah ke hasil/_ditolak dan paketnya diperbarui dengan evaluasi,
+    sehingga Duet (yang hanya mengerjakan paket tanpa hasil) menulis ulang. Maksimal 3 kali per periode."""
+    folder = st.folder(f"{DIR}/hasil", create=False)
+    f = st.find(folder, f"{key(kode, P)}.json") if folder else None
+    if not f or pkg is None:
+        return False
+    hist = list(pkg.get("evaluasi_sebelumnya") or [])
+    if len(hist) >= 3:
+        return False
+    hist.append({"waktu": now_iso(), "masalah": [x.strip() for x in why.split(";") if x.strip()][:20],
+                 "petunjuk": "Perbaiki hanya bagian yang disebut; angka wajib persis dari paket (lihat aturan)."})
+    pkg = {**pkg, "evaluasi_sebelumnya": hist}
+    try:
+        st.move(f["id"], st.folder(f"{DIR}/hasil/_ditolak"), folder,
+                new_name=f"{key(kode, P)}_{datetime.now(timezone.utc):%Y%m%d%H%M}.json")
+    except TypeError:
+        st.move(f["id"], st.folder(f"{DIR}/hasil/_ditolak"), folder)
+    write_package(st, pkg)
+    log.info("%s %s: narasi Duet dikembalikan dengan evaluasi (%d)", kode, P.label, len(hist))
+    return True
 
 
 def read_result(st, kode, P, pkg: dict | None):

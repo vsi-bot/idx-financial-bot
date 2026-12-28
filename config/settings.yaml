@@ -237,3 +237,16 @@ market:
 spreadsheet:                   # spreadsheet per rilis (v8): rumus hidup, Google Sheet publik (lihat saja)
   publish: true
   folder: "Publik"
+
+report:
+  # Laporan lengkap /pdf: "v1" = format lama; "v2" = redesign C1-C24 (isi Indonesia + judul Inggris, Company Profile,
+  # Performance Summary dengan rincian otomatis, Financial Statements berlabel Inggris, nama file berjudul).
+  # /pptx selalu memakai v2. Ganti ke v2 setelah contoh disetujui.
+  layout: v2
+  drill_share: 0.05          # pos dirinci bila porsinya >= 5% pos induk ...
+  drill_move: 0.20           # ... dan bergerak >= 20% (YoY/QoQ atau YtD/QoQ)
+  key_share: 0.15            # pos neraca dengan porsi >= 15% kelompoknya selalu ditampilkan
+  max_children: 5
+  fs_rows_per_page: 40       # baris per halaman Financial Statements (bot menurunkan sendiri bila melebihi)
+  min_body_pt: 8.2           # batas bawah huruf narasi halaman 1 bila narasi panjang
+  qa: warn                   # warn = laporan tetap dikirim, temuan ke Pelacak; block = tahan bila ada temuan tata letak

@@ -521,6 +521,18 @@ def build(store: dict, period: Period) -> dict:
                 if k in pres_now:
                     add(lbl, f"p_{k}", [pres_py.get(k), pres_now.get(k), pres_py.get(k), pres_prev.get(k),
                                          pres_now.get(k)], kind="ratio", fmt="pct")
+        # NIM yang ditampilkan: versi perusahaan (presentasi) bila tersedia untuk periode ini DAN pembandingnya;
+        # bila tidak, estimasi bot dari rata-rata aset produktif (tetap disimpan sebagai r_nim_est).
+        if pres_now.get("nim") is not None and pres_py.get("nim") is not None and "r_nim" in m:
+            m["r_nim_est"] = dict(m["r_nim"])
+            pv = [pres_py.get("nim"), pres_now.get("nim"), pres_py.get("nim"), pres_prev.get("nim"), pres_now.get("nim")]
+            m["r_nim"] = {**m["r_nim"], "vals": pv, "label": "NIM", "source": "company"}
+            for r in rows:
+                if r.get("key") == "r_nim":
+                    r.update(label="NIM", vals=pv, source="company")
+            rows[:] = [r for r in rows if r.get("key") != "p_nim"]
+        elif "r_nim" in m:
+            m["r_nim"]["source"] = "estimate"
         ye = Period(period.year - 1, 3)
         roe_now = (m.get("r_roe") or {}).get("vals", [None] * 5)[1]
         if roe_now is not None and np_fy and div is not None and np_fy > 0:

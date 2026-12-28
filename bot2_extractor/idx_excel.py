@@ -441,8 +441,13 @@ CORE_COST = ("interest expenses", "interest expense", "third parties share on re
              "interest and sharia expenses")
 LOAN_RE = re.compile(r"^(loans|(murabahah|istishna|ijarah|salam|multijasa) receivables|qardh funds|"
                      r"(mudharabah|musyarakah) financing|sharia receivables|consumer financing receivables)\b")
-EA_RE = re.compile(r"^(placements? with|marketable securities|government (bonds|securities)|"
-                   r"investments? in (sharia )?securities|securities purchased|sukuk)")
+# aset produktif (definisi NIM bank): penempatan & giro pada bank lain, surat berharga, obligasi pemerintah,
+# reverse repo, tagihan (wesel, akseptasi, derivatif), piutang nasabah, investasi sewa, aset keuangan lain.
+# Giro pada Bank Indonesia & kas TIDAK termasuk (cadangan wajib, tidak berbunga).
+EA_RE = re.compile(r"^(placements? with|current accounts? with other banks|marketable securities|government (bonds|securities)|"
+                   r"investments? in (sharia )?securities|securities purchased|sukuk|bills (and other )?receivables?|"
+                   r"acceptances? receivables?|derivative receivables?|receivables? from customers|lease investments?|"
+                   r"other financial assets)")
 CUR_RE = re.compile(r"(wadiah demand deposits|mudharabah current account|^current accounts? (third|related)|"
                     r"^demand deposits)")
 SAV_RE = re.compile(r"(savings|saving deposits)")

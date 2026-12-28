@@ -362,36 +362,62 @@ def _cek_akun(ws, table: dict, cur: str):
         ws.column_dimensions[col].width = w
 
 
-def _three_statement(ws, table: dict, store: dict):
-    """Laba rugi, neraca, arus kas (bahasa Inggris, tanpa proyeksi) mengikuti templat emiten."""
+VSI_RED = "C00000"
+VSI_RED_FILL = PatternFill("solid", fgColor=VSI_RED)
+VSI_SOFT = PatternFill("solid", fgColor="F8E5E5")       # baris total
+VSI_GRP = Font(name=FONT, bold=True, color=VSI_RED)
+
+
+def _three_statement(ws, table: dict, store: dict, years: int = 4):
+    """Laba rugi, neraca, arus kas 4 tahun buku ke belakang + kumulatif periode berjalan (bahasa Inggris, tanpa
+    proyeksi), palet merah VSI. Tahun yang belum ada datanya ditulis n.a."""
+    from openpyxl.styles import Border, Side
     from bot2_extractor import statements
     from core.fmt import unit_info, unit_header
-    st3 = statements.build(store, table["period"])
+    st3 = statements.build(store, table["period"], years=years)
     div = unit_info(st3["currency"])[0]
     dec = 0 if st3["currency"] == "IDR" else 1
     fmt = "#,##0;(#,##0);-" if dec == 0 else "#,##0.0;(#,##0.0);-"
+    thin = Side(style="thin", color="D9D9D9")
+    top = Side(style="thin", color="000000")
+    ws.sheet_view.showGridLines = False
     ws["A1"] = f"{store.get('name') or store['ticker']} - Three Financial Statements ({unit_header(st3['currency'])})"
-    ws["A1"].font = B
-    ws["A2"] = "Prior-year interim figures as restated in the latest report. Derived lines (e.g. Other Assets) = total less components."
+    ws["A1"].font = Font(name=FONT, bold=True, size=12, color=VSI_RED)
+    ws["A2"] = ("Prior-year interim figures as restated in the latest report. Derived lines (e.g. Other Assets) = total "
+                "less components. n.a. = not yet available in the bot's records.")
     ws["A2"].font = GREY
     r = 4
+    ncol = 1
     for sec in st3["sections"]:
-        _hdr(ws, r, [sec["title"]] + sec["cols"])
+        heads = [sec["title"]] + sec["cols"]
+        ncol = max(ncol, len(heads))
+        for j, h in enumerate(heads, 1):
+            c = ws.cell(row=r, column=j, value=h)
+            c.font, c.fill = WHITE, VSI_RED_FILL
+            c.alignment = Alignment(horizontal="left" if j == 1 else "center", vertical="center")
         r += 1
         for row in sec["rows"]:
+            bold = row["style"] == "b"
             c = ws.cell(row=r, column=1, value=("    " if row["style"] == "s" else "") + row["label"])
-            c.font = B if row["style"] == "b" else (GREY if row["style"] == "s" else N)
+            c.font = B if bold else (GREY if row["style"] == "s" else N)
+            c.border = Border(bottom=thin, top=top if bold else None)
+            if bold:
+                c.fill = VSI_SOFT
             for j, v in enumerate(row["vals"], start=2):
-                cell = ws.cell(row=r, column=j, value=None if v is None else round(v / div, dec))
+                cell = ws.cell(row=r, column=j, value="n.a." if v is None else round(v / div, dec))
                 cell.number_format = fmt
-                if row["style"] == "b":
-                    cell.font = B
+                cell.alignment = Alignment(horizontal="right")
+                cell.font = (B if bold else (GREY if v is None else N))
+                cell.border = Border(bottom=thin, top=top if bold else None)
+                if bold:
+                    cell.fill = VSI_SOFT
             r += 1
         r += 1
     bad = [c for c in st3["checks"] if not c["ok"]]
     ws.cell(row=r, column=1, value=("Balance check: OK (assets = liabilities + equity, tolerance 5%)" if not bad else
                                     "Balance check FAILED: " + ", ".join(f"{c['kolom']} {c['selisih_pct']}%" for c in bad)
                                     )).font = GREY
-    ws.column_dimensions["A"].width = 44
-    for col in "BCDE":
-        ws.column_dimensions[col].width = 14
+    ws.column_dimensions["A"].width = 46
+    for j in range(2, ncol + 1):
+        ws.column_dimensions[L(j)].width = 13
+    ws.freeze_panes = "B5"

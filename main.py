@@ -124,11 +124,11 @@ def cmd_duet_isi(args):
     from core.storage import get_storage
     st = get_storage()
     q = docs.load_queue(st)
+    duet_ekstrak.pulihkan(st, q)
     duet_ekstrak.release(st, q)
     duet_ekstrak.tidy(st, q)
     order = docs.priority_order(st, q)
-    n = duet_ekstrak.export(st, q, order, force=True, jumlah=args.jumlah, budget_s=95 * 60,
-                            on_progress=lambda: docs.save_queue(st, q))
+    n = duet_ekstrak.export(st, q, order, force=True, jumlah=args.jumlah, budget_s=95 * 60)
     docs.save_queue(st, q)
     aktif = sum(1 for d in q["docs"].values() if d.get("status") in ("antre", "coba_lagi") and duet_ekstrak.claimed(d))
     print(f"Paket Claude Duet ditambah: {n}; total paket aktif: {aktif}")

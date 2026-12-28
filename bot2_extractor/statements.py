@@ -90,7 +90,9 @@ def _derive(e: dict, fam: str) -> dict:
     return e
 
 
-def build(store: dict, P: Period) -> dict:
+def build(store: dict, P: Period, years: int = 2) -> dict:
+    """years = jumlah tahun buku penuh sebelum periode berjalan (2 = tabel ringkas; 4 = spreadsheet 3-statement).
+    Tahun yang belum ada datanya tetap tampil sebagai kolom kosong (n.a.)."""
     fam = _family(store["template"])
     per = store["periods"]
 
@@ -98,20 +100,28 @@ def build(store: dict, P: Period) -> dict:
         ent = per.get(key)
         return _derive((ent or {}).get(which) or {}, fam) if ent else {}
 
-    fy, fy1 = Period(P.year - 1, 3), Period(P.year - 2, 3)
-    fy_e = side(fy.key, "cur") or side(Period(P.year, 3).key, "prior")
-    fy1_e = side(fy.key, "prior")
+    def fy_side(y):                                   # tahun buku y: laporan tahunannya, atau pembanding tahun y+1
+        return side(Period(y, 3).key, "cur") or side(Period(y + 1, 3).key, "prior") or (
+            side(P.key, "prior") if P.idx == 3 and y == P.year - 1 else {})
+
+    fy = Period(P.year - 1, 3)
+    fy_e = fy_side(P.year - 1)
     cur_e, py_e = side(P.key, "cur"), side(P.key, "prior")
     py_bs = side(P.same_last_year().key, "cur") if P.idx != 3 else fy_e
-    flow_cols = [(f"FY{fy1.yy}", fy1_e), (f"FY{fy.yy}", fy_e)]
+    ys = list(range(P.year - years, P.year))
+    flow_cols = [(f"FY{str(y)[-2:]}", fy_side(y)) for y in ys]
     if P.idx != 3:
         cum = f"{3 * (P.idx + 1)}M"
         flow_cols += [(f"{cum}{P.same_last_year().yy}", py_e), (f"{cum}{P.yy}", cur_e)]
     mon = {0: "Mar", 1: "Jun", 2: "Sep", 3: "Dec"}
-    bs_cols = [(f"Dec-{fy1.yy}", fy1_e), (f"Dec-{fy.yy}", fy_e)]
+    bs_cols = [(f"Dec-{str(y)[-2:]}", fy_side(y)) for y in ys]
     if P.idx != 3:
         bs_cols += [(f"{mon[P.idx]}-{P.same_last_year().yy}", py_bs), (f"{mon[P.idx]}-{P.yy}", cur_e)]
     out = {"family": fam, "currency": store.get("currency", "IDR"), "sections": [], "checks": []}
+
+    if years == 2 and not fy_side(P.year - 2):        # perilaku lama: FY-2 dari pembanding laporan FY-1
+        flow_cols[0] = (flow_cols[0][0], side(fy.key, "prior"))
+        bs_cols[0] = (bs_cols[0][0], side(fy.key, "prior"))
 
     def section(title, rows, cols):
         body = []

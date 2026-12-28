@@ -944,6 +944,9 @@ def build_docx(data, P, table, info, nar, lang, out: Path, logo_path=None, flags
 
 # ------------------------------------------------------------------ titik masuk
 def build(st, data, P, table, lang: str, fmt: str = "pdf") -> tuple[Path, str]:
+    if fmt in ("pdf", "pptx") and (cfg.SETTINGS.get("report") or {}).get("layout", "v1") == "v2" or fmt == "pptx":
+        from bot3_narrator import report_v2           # redesign C1-C24: isi Indonesia + judul Inggris
+        return report_v2.build(st, data, P, table, fmt)
     from bot3_narrator import duet
     from core import market, stockdata
     lang = "en" if str(lang).lower().startswith("en") else "id"

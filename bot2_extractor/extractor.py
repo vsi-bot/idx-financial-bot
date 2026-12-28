@@ -32,6 +32,9 @@ def _period_folders(st, ticker):
     return base, sorted(out)
 
 
+BANK_PARSER_REV = "ea-2026-12"   # naikkan bila pemetaan neraca bank berubah (memicu ekstrak ulang file bank)
+
+
 def run(ticker: str, force: bool = False) -> dict:
     st = get_storage()
     data = store.load(ticker)
@@ -47,6 +50,8 @@ def run(ticker: str, force: bool = False) -> dict:
         if not xlsx:
             continue
         sig = {"xlsx": xlsx.get("md5"), "pdf": pdf.get("md5") if pdf else None, "pres": pres.get("md5") if pres else None}
+        if str(data.get("template", "")).startswith("bank"):
+            sig["v"] = BANK_PARSER_REV               # definisi aset produktif (NIM) berubah -> ekstrak ulang sekali
         if not force and data["files"].get(p.key) == sig:
             continue
         local_x = cfg.WORK_DIR / f"{ticker}_{p.label}.xlsx"

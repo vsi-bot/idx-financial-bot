@@ -79,6 +79,11 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
         log.info("%s: stock info belum lengkap: %s", data["ticker"], e)
         info = {}
     hl = [title] + [p for p in paras if p and not p.startswith("**Perlu")]
+    try:                                           # NIM versi emiten (sama dengan yang tampil di laporan)
+        from bot3_narrator import report_v2
+        report_v2.apply_company_nim(st, data, P, table)
+    except Exception as e:
+        log.info("%s: NIM emiten tidak dipakai di paket: %s", data["ticker"], e)
     pkg = build_package(data, P, table, info, facts, hl)
     return write_package(st, pkg)
 

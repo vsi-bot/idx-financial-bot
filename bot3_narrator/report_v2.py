@@ -153,6 +153,51 @@ def load_fs(st, data, P) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ NIM versi emiten
+NIM_RE = re.compile(r"(?:\bNIM\b|net interest margin|marjin bunga bersih)[^%\d]{0,60}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%", re.I)
+
+
+def _nim_from_text(text):
+    m = NIM_RE.search(text or "")
+    if not m:
+        return None
+    v = float(m.group(1).replace(",", ".")) / 100
+    return v if 0.005 <= v <= 0.15 else None
+
+
+def apply_company_nim(st, data, P, table) -> bool:
+    """NIM yang ditampilkan diambil dari emiten bila tersedia: presentasi (sudah di store) atau fakta terverifikasi dari
+    dokumen emiten (siaran pers, paparan publik, laporan tahunan) untuk periode yang sama. Estimasi bot hanya dipakai
+    bila emiten tidak menyebutkan NIM periode berjalan. Kolom yang tidak disebut emiten dikosongkan."""
+    m = table.get("m") or {}
+    if "r_nim" not in m or (m["r_nim"] or {}).get("source") == "company":
+        return False
+    want = {P.cum_label: 1, P.q_label: 4, P.same_last_year().cum_label: 0, P.same_last_year().q_label: 2,
+            P.prev().q_label: 3}
+    found = {}
+    try:
+        from core import docs
+        facts = (docs.load_facts(st, data["ticker"], P) or []) + (docs.load_facts(st, data["ticker"],
+                                                                              P.same_last_year()) or [])
+    except Exception as e:
+        log.info("%s: fakta NIM tidak terbaca: %s", data["ticker"], e)
+        facts = []
+    for f in facts:
+        per = str(f.get("period") or "").upper().replace(" ", "")
+        v = _nim_from_text(f.get("text") or f.get("teks"))
+        if v is not None and per in want and want[per] not in found:
+            found[want[per]] = v
+    if 1 not in found and 4 not in found:
+        return False
+    vals = [found.get(i) for i in range(5)]
+    m["r_nim_est"] = dict(m["r_nim"])
+    m["r_nim"] = {**m["r_nim"], "vals": vals, "label": "NIM", "source": "company"}
+    for r in table.get("rows") or []:
+        if r.get("key") == "r_nim":
+            r.update(label="NIM", vals=vals, source="company")
+    return True
+
+
 # ------------------------------------------------------------------ halaman 3: laba rugi terkurasi + rasio
 DRILL = {"revenue": ("rev_seg", "always"), "cogs": ("cogs_comp", "flag"), "opex": ("opex_comp", "flag"),
          "non_operating": ("nonop_comp", "flag"), "core_income": ("core_inc_comp", "flag"),
@@ -647,7 +692,9 @@ def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
     if is_notes:
         note.append("▲ = dirinci otomatis karena bergerak tajam (≥20% dan ≥5% dari pos induknya): " + "; ".join(is_notes) + ".")
     fam = R._family(table, data)
-    if fam == "bank" and (table["m"].get("r_nim") or {}).get("source") != "company":
+    if fam == "bank" and (table["m"].get("r_nim") or {}).get("source") == "company":
+        note.append("NIM sesuai yang dilaporkan perseroan; kolom yang tidak disebutkan perseroan dikosongkan.")
+    elif fam == "bank":
         note.append("NIM (estimasi) = pendapatan bunga bersih disetahunkan dibagi rata-rata aset produktif (kredit, "
                     "penempatan dan giro pada bank lain, surat berharga, reverse repo, tagihan); dapat berbeda dengan NIM "
                     "yang dilaporkan perseroan.")
@@ -849,6 +896,10 @@ def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
         except Exception as e:
             log.info("%s: logo tidak terunduh: %s", kode, e)
             logo = None
+    try:
+        apply_company_nim(st, data, P, table)
+    except Exception as e:
+        log.info("%s: NIM emiten tidak dipakai: %s", kode, e)
     nar = get_narrative(st, data, P, table, issues)
     if nar is None:
         try:

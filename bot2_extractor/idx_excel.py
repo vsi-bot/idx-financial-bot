@@ -241,8 +241,22 @@ def _common_bottom(o: Out, isr):
             d["net_profit_core"] = d["net_profit"] - disc
 
 
+def _type_total(wb):
+    """Baris "Tipe pendapatan" (total) di tabel pendapatan per jenis: (berjalan, pembanding) atau None."""
+    ws = _sheet_by_title(wb, "Revenue By Type")
+    for r in (_rows(ws) if ws else ()):
+        r = (r + [None] * 8)[:8]
+        if str(r[0] or "").strip().lower() == "tipe pendapatan" and _num(r[2]):
+            return {"id": "Tipe pendapatan", "en": "Type of revenue", "cur": _num(r[2]), "prior": _num(r[6])}
+    return None
+
+
 def _general(wb, o: Out, isr, bs):
     rev = _fk(isr, "revenue")
+    from_type = False
+    if not rev:                       # baris pendapatan dikosongkan emiten (mis. ADRO FY23): pakai total tabel jenis pendapatan
+        rev = _type_total(wb)
+        from_type = bool(rev)
     if not rev:                       # jalur cadangan: baris pertama yang tampak seperti pendapatan
         for r in isr[:6]:
             en = _n(r["en"])
@@ -279,6 +293,8 @@ def _general(wb, o: Out, isr, bs):
         d = getattr(o, side)
         if "gross_profit" not in d and "revenue" in d and "cogs" in d:
             d["gross_profit"] = d["revenue"] - d["cogs"]
+        if from_type and "cogs" not in d and "gross_profit" in d and "revenue" in d:
+            d["cogs"] = d["revenue"] - d["gross_profit"]
         if "gross_profit" in d and ("ga_exp" in d or "selling_exp" in d):
             d["operating_profit"] = d["gross_profit"] - d.get("selling_exp", 0) - d.get("ga_exp", 0)
         elif "pbt" in d:  # laporan "by nature": pakai proksi EBIT

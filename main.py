@@ -166,6 +166,38 @@ def cmd_ekstrak(args):
             fh.write(f"lanjut={'true' if lanjut else 'false'}\n")
 
 
+def cmd_riwayat(args):
+    """Isi data riwayat (Excel sejak data.history_from) & data emiten yang belum pernah diekstrak. Tidak membuat narasi/rilis."""
+    import time
+    from bot2_extractor import extractor, history, store
+    from core.sysfiles import watchlist
+    want = [t.strip().upper() for t in (args.tickers or "").split(",") if t.strip()]
+    tickers = want or [t for i, t in enumerate(sorted(watchlist())) if i % args.bagian == args.ke]
+    t_end = time.monotonic() + args.menit * 60
+    failed, left = [], []
+    for tk in tickers:
+        if time.monotonic() > t_end:
+            left.append(tk)
+            continue
+        try:
+            r = history.run(tk)
+            line = f"{tk}: riwayat {r['periode']} periode (+{len(r['baru'])})"
+            if r["gagal"]:
+                line += f"; gagal {r['gagal']}"
+            if r["perlu_cek"]:
+                line += f"; perlu dicek {r['perlu_cek']}"
+            if not store.load(tk).get("periods"):         # Excel ada, tetapi belum pernah diproses Bot 2
+                d = extractor.run(tk)
+                if d.get("periods"):
+                    line += f"; data laporan dibuat: {len(d['periods'])} periode"
+            print(line, flush=True)
+        except Exception as e:
+            logging.exception("%s: riwayat gagal", tk)
+            failed.append(f"{tk} ({type(e).__name__})")
+    print(f"Selesai {len(tickers) - len(failed) - len(left)}/{len(tickers)} emiten; gagal: {failed or '-'}; belum sempat: {left or '-'}")
+    return failed
+
+
 def cmd_pratinjau(args):
     """Pratinjau rilis tanpa mengirim ke Discord: gambar tabel, narasi, spreadsheet -> folder pratinjau/."""
     from pathlib import Path
@@ -228,6 +260,11 @@ def main():
     di.add_argument("--jumlah", type=int, default=100)
     dt = sub.add_parser("duet-teks", help="buat file teks untuk paket Claude Duet ber-PDF besar")
     dt.add_argument("--paket", default="", help="nama paket dipisah koma (kosong = semua paket ber-PDF >= 9,5 MB)")
+    rw = sub.add_parser("riwayat", help="ekstrak Excel lama (sejak data.history_from) ke data riwayat, tanpa narasi/rilis")
+    rw.add_argument("--tickers", default="", help="kosong = seluruh watchlist")
+    rw.add_argument("--bagian", type=int, default=1, help="jumlah pembagian watchlist untuk job paralel")
+    rw.add_argument("--ke", type=int, default=0, help="bagian ke- (mulai 0)")
+    rw.add_argument("--menit", type=int, default=150, help="batas waktu; sisanya dilanjutkan saat dijalankan lagi")
     e = sub.add_parser("ekstrak", help="dokumen pendukung -> fakta terverifikasi (Gemini)")
     e.add_argument("--max", type=lambda v: int(v) if str(v).strip().isdigit() else 30, default=30,
                    help="maksimal dokumen per putaran (bukan angka -> 30)")
@@ -251,6 +288,8 @@ def main():
             cmd_send(args)
         elif args.cmd == "ekstrak":
             cmd_ekstrak(args)
+        elif args.cmd == "riwayat":
+            failed = cmd_riwayat(args)
         elif args.cmd == "duet-teks":
             cmd_duet_teks(args)
         elif args.cmd == "duet-isi":

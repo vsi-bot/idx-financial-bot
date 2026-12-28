@@ -12,7 +12,8 @@ folders:
   period_format: "Financial Update - {label}"   # {label} -> 1Q26, 2Q26, 3Q26, FY25
 
 data:
-  start_year: 2025            # data ditarik mulai 1Q25
+  start_year: 2025            # data untuk laporan & rilis: mulai 1Q25
+  history_from: 2021          # data riwayat (tren & korelasi): Excel 1Q21 s.d. sebelum start_year, disimpan terpisah
   narrate_from: "3Q26"        # narasi hanya untuk periode ini dan sesudahnya
 
 scraper:

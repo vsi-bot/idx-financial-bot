@@ -1,0 +1,41 @@
+name: Isi data riwayat (Excel 2021-2024)
+
+# Membaca Excel IDX lama yang sudah ada di Drive ke _Sistem/data_riwayat (untuk grafik tren & korelasi indikator).
+# Tidak membuat narasi, antrean rilis, atau pesan Discord. Aman dijalankan ulang: file yang sudah diekstrak dilewati.
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Emiten tertentu (pisah koma). Kosong = seluruh watchlist"
+        required: false
+        default: ""
+
+concurrency:
+  group: riwayat
+  cancel-in-progress: false
+
+jobs:
+  riwayat:
+    name: Riwayat bagian ${{ matrix.ke }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        ke: ${{ fromJson(inputs.tickers != '' && '[0]' || '[0,1,2]') }}
+    env:
+      DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
+      BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
+      BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      MARKET_FOLDER_ID: ${{ secrets.MARKET_FOLDER_ID }}
+      DISCORD_WEBHOOK_URL: ""
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python main.py riwayat --tickers "${{ inputs.tickers }}" --bagian 3 --ke ${{ matrix.ke }}

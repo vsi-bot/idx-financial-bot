@@ -241,21 +241,44 @@ def _common_bottom(o: Out, isr):
             d["net_profit_core"] = d["net_profit"] - disc
 
 
-def _type_total(wb):
-    """Baris "Tipe pendapatan" (total) di tabel pendapatan per jenis: (berjalan, pembanding) atau None."""
-    ws = _sheet_by_title(wb, "Revenue By Type")
+def _total_or_parts(wb, title: str, total: str, parts: tuple):
+    """Total tabel rincian pendapatan: baris `total`; bila kosong, jumlah subtotal `parts` (mis. jasa + produk)."""
+    ws = _sheet_by_title(wb, title)
+    tot, sub = None, {"cur": None, "prior": None}
     for r in (_rows(ws) if ws else ()):
-        r = (r + [None] * 8)[:8]
-        if str(r[0] or "").strip().lower() == "tipe pendapatan" and _num(r[2]):
-            return {"id": "Tipe pendapatan", "en": "Type of revenue", "cur": _num(r[2]), "prior": _num(r[6])}
-    return None
+        r = (list(r) + [None] * 8)[:8]
+        lab = str(r[0] or "").strip().lower()
+        if lab == total and _num(r[2]):
+            tot = {"cur": _num(r[2]), "prior": _num(r[6])}
+        elif lab in parts:
+            for side, v in (("cur", _num(r[2])), ("prior", _num(r[6]))):
+                if v is not None:
+                    sub[side] = (sub[side] or 0) + v
+    return tot or (sub if sub["cur"] else None)
+
+
+def _note_revenue(wb, isr):
+    """Pendapatan dari catatan bila barisnya dikosongkan emiten (banyak di Excel FY23): total per jenis, per sumber,
+    atau per pihak. Bila laba kotor dan beban pokok ada, dipilih yang cocok (pendapatan = laba kotor + beban pokok)."""
+    cand = [_total_or_parts(wb, *x) for x in (
+        ("Revenue By Type", "tipe pendapatan", ("pendapatan dari jasa", "pendapatan dari produk")),
+        ("Revenue By Source", "sumber pendapatan", ("pendapatan domestik", "pendapatan ekspor")),
+        ("Revenue By Parties", "tipe pihak", ("pihak berelasi", "pihak ketiga")))]
+    cand = [c for c in cand if c]
+    gp = _fk(isr, "gross_profit")
+    ws = _sheet_by_title(wb, "Cost of Good Sold")
+    cogs = next((x for x in (_statement(ws) if ws else []) if _n(x["en"]) == "cost of sales and revenue"), None)
+    if gp and cogs and gp["cur"] is not None and cogs["cur"]:
+        want = gp["cur"] + abs(cogs["cur"])
+        cand.sort(key=lambda c: abs(c["cur"] / want - 1) > 0.01)       # urutan asli dipertahankan di antara yang cocok
+    return {"id": "Pendapatan (catatan)", "en": "Revenue (notes)", **cand[0]} if cand else None
 
 
 def _general(wb, o: Out, isr, bs):
     rev = _fk(isr, "revenue")
     from_type = False
     if not rev:                       # baris pendapatan dikosongkan emiten (mis. ADRO FY23): pakai total tabel jenis pendapatan
-        rev = _type_total(wb)
+        rev = _note_revenue(wb, isr)
         from_type = bool(rev)
     if not rev:                       # jalur cadangan: baris pertama yang tampak seperti pendapatan
         for r in isr[:6]:
@@ -263,7 +286,8 @@ def _general(wb, o: Out, isr, bs):
             if any(w in en for w in ("revenue", "income", "sales")) and not any(
                     w in en for w in ("expense", "cost", "tax", "comprehensive", "other", "share of")):
                 rev = r
-                o.cur["_revenue_proxy"] = 1.0
+                # 2 = premi asuransi: memang tidak ada baris "pendapatan" di laporan asuransi
+                o.cur["_revenue_proxy"] = 2.0 if en.startswith("revenue from insurance premiums") else 1.0
                 break
     if not rev:
         return False
@@ -556,7 +580,8 @@ def _bank(wb, o: Out, isr, bs):
     # neraca bank
     o.put_row("bs_total_assets", _find(bs, "Total assets"))
     o.put_row("bs_total_liab", _find(bs, "Total liabilities"))
-    o.put_row("bs_syirkah", _find(bs, "Total temporary syirkah funds"))
+    # dana tabarru' (mis. ARTO) dicatat di posisi yang sama: di luar liabilitas dan ekuitas
+    o.put_row("bs_syirkah", _find(bs, "Total temporary syirkah funds") or _find(bs, "Total accumulated tabarru's funds"))
     o.put_row("bs_equity_parent", _find(bs, "Total equity attributable to equity owners of parent entity"))
     o.put_row("bs_equity", _find(bs, "Total equity"))
     liab = False
@@ -610,11 +635,43 @@ def _cf_sections(cf, factor):
 
 
 # ------------------------------------------------------------------ utama
+MIN_ASSETS = {"IDR": 1e11, "USD": 1e7}      # total aset emiten tidak mungkin di bawah ini
+
+
+def _real_factor(factor: float, currency: str, *tables) -> float:
+    """Sebagian Excel (terutama FY23) menulis 'dalam jutaan/ribuan' padahal angkanya sudah penuh. Bila hampir semua
+    angka kelipatan persis faktornya, angkanya sudah penuh: faktor 1. Angka yang memang dibulatkan tidak begitu."""
+    if factor <= 1:                          # kebalikannya: tertulis "satuan penuh" padahal jutaan/ribuan (TINS 1Q25)
+        ta = next((r["cur"] for t in tables for r in t if _n(r["en"]) == "total assets" and r["cur"]), None)
+        if ta and ta < MIN_ASSETS.get(currency, 0) / 10:
+            for f in (1e3, 1e6):
+                if ta * f >= MIN_ASSETS[currency]:
+                    return f
+        return factor
+    v = [abs(r[s]) for t in tables for r in t for s in ("cur", "prior")
+         if isinstance(r[s], (int, float)) and abs(r[s]) >= 1]
+    return 1.0 if len(v) >= 20 and sum(x % factor == 0 for x in v) / len(v) >= 0.9 else factor
+
+
+def _fix_total_assets(bs) -> None:
+    """Total aset salah ketik di sumber (mis. ANTM 2Q23 tertulis 36,368666): pakai total liabilitas dan ekuitas."""
+    ta = _find(bs, "Total assets")
+    le = next((r for r in bs if _n(r["en"]).startswith("total liabilities") and _n(r["en"]).endswith("and equity")), None)
+    for side in ("cur", "prior"):
+        if ta and le and ta[side] and le[side] and not 0.5 < ta[side] / le[side] < 2:
+            log.warning("Total aset %s tidak wajar; dipakai total liabilitas dan ekuitas %s.", ta[side], le[side])
+            ta[side] = le[side]
+
+
 def parse(path) -> dict:
     meta = read_meta(path)
     wb = load_workbook(path, read_only=True)
     isr = _pick(wb, "Statement of profit or loss")
     bs = _pick(wb, "Statement of financial position")
+    if not isr and not bs:
+        raise ValueError("Excel hanya berisi informasi umum, tanpa laporan keuangan (perlu diunggah ulang)")
+    meta["factor"] = _real_factor(meta["factor"], meta["currency"], bs, isr)
+    _fix_total_assets(bs)
     o = Out(meta["factor"])
     is_sharia = any(r["en"].lower() == "revenue from fund management as mudharib" and r["cur"] for r in isr)
     cf = _pick(wb, "Statement of cash flows")

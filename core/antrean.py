@@ -18,7 +18,7 @@ import time
 
 log = logging.getLogger("antrean")
 MENUNGGU = ("antre", "coba_lagi")
-TINGKAT = {"selesai": 2, "dilewati": 1, "dibuang": 1}       # status akhir tidak boleh mundur karena salinan lama
+TINGKAT = {"selesai": 2, "dilewati": 1, "dibuang": 1, "rusak": 1}      # status akhir tidak boleh mundur karena salinan lama
 ULANG = 6
 JEDA_S = 1.5                    # jeda antar percobaan baca
 CEK_S = 6.0                     # tunggu sebelum memastikan: lebih lama dari jarak baca->tulis proses lain (1-3 detik)

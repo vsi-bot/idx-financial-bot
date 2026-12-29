@@ -269,6 +269,15 @@ class BridgeStorage(Storage):
         self.url, self.key = url, key
         self._cache: dict[str, str] = {}
 
+    @staticmethod
+    def _wajar(action: str, res) -> bool:
+        """Bentuk jawaban yang benar per aksi: find = kosong atau info file, folder = kosong atau ID."""
+        if action == "find":
+            return res is None or (isinstance(res, dict) and bool(res.get("id")))
+        if action == "folder":
+            return res is None or (isinstance(res, str) and bool(res))
+        return True
+
     def _call(self, action: str, **params):
         payload = {"key": self.key, "action": action, **params}
         last = None
@@ -282,9 +291,18 @@ class BridgeStorage(Storage):
                 last = e
                 time.sleep(2 ** i)
                 continue
+            if not isinstance(data, dict):
+                last = "jawaban bukan objek"
+                time.sleep(2 ** i)
+                continue
             if not data.get("ok"):
                 raise RuntimeError(f"Jembatan Drive menolak '{action}': {data.get('error')}")
-            return data.get("result")
+            res = data.get("result")
+            if not self._wajar(action, res):         # sesekali Apps Script membalas isi yang tertukar/terpotong
+                last = f"jawaban ganjil ({type(res).__name__})"
+                time.sleep(2 ** i)
+                continue
+            return res
         raise RuntimeError(f"Jembatan Drive tidak merespons ({action}): {last}")
 
     def folder(self, path: str, create: bool = True) -> str | None:

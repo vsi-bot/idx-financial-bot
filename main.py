@@ -134,6 +134,28 @@ def cmd_duet_isi(args):
     print(f"Paket Claude Duet ditambah: {n}; total paket aktif: {aktif}")
 
 
+def cmd_cek_kosong(args):
+    """Pilah dokumen selesai tanpa fakta; yang seharusnya ada isinya kembali ke antrean (hasil scan memakai OCR)."""
+    from core import docs, duet_ekstrak
+    from core.storage import get_storage
+    st = get_storage()
+    q = docs.load_queue(st)
+    r = duet_ekstrak.cek_kosong(st, q)
+    for k, jd in (("ocr", "Diulang dengan OCR"), ("ulang", "Diulang")):
+        print(f"{jd}: {len(r[k])}")
+        for x in r[k]:
+            print(f"  - {x}")
+    print(f"Memang tanpa fakta: {r['wajar']}; belum bisa diperiksa: {r['gagal']}")
+
+
+def cmd_segarkan_narasi(args):
+    """Buat ulang paket narasi Claude Duet yang sudah ada di antrean dengan angka terbaru."""
+    from bot3_narrator import duet
+    from core.storage import get_storage
+    for x in duet.refresh_packages(get_storage()):
+        print(x)
+
+
 def cmd_ekstrak(args):
     """Dokumen pendukung: pindahkan dari Inbox lalu ekstrak fakta (satu permintaan Gemini per dokumen)."""
     from core import docs
@@ -186,7 +208,14 @@ def cmd_riwayat(args):
                 line += f"; gagal {r['gagal']}"
             if r["perlu_cek"]:
                 line += f"; perlu dicek {r['perlu_cek']}"
-            if not store.load(tk).get("periods"):         # Excel ada, tetapi belum pernah diproses Bot 2
+            main_ = store.load(tk)
+            baru = not main_.get("periods")               # Excel ada, tetapi belum pernah diproses Bot 2
+            salah = [k for k, e in main_.get("periods", {}).items()
+                     if extractor.needs_fix(e, main_.get("currency", "IDR"), main_.get("files", {}).get(k))]
+            if salah:                                     # data laporan yang jelas salah baca: diekstrak ulang sekali
+                extractor.run(tk)
+                line += f"; data laporan diperbaiki: {salah}"
+            if baru:
                 d = extractor.run(tk)
                 if d.get("periods"):
                     line += f"; data laporan dibuat: {len(d['periods'])} periode"
@@ -258,6 +287,8 @@ def main():
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     di = sub.add_parser("duet-isi", help="tambah paket Claude Duet sekarang")
     di.add_argument("--jumlah", type=int, default=100)
+    sub.add_parser("segarkan-narasi", help="buat ulang paket narasi Claude Duet dengan angka terbaru")
+    sub.add_parser("cek-kosong", help="pilah dokumen selesai tanpa fakta; ulangi yang seharusnya ada isinya")
     dt = sub.add_parser("duet-teks", help="buat file teks untuk paket Claude Duet ber-PDF besar")
     dt.add_argument("--paket", default="", help="nama paket dipisah koma (kosong = semua paket ber-PDF >= 9,5 MB)")
     rw = sub.add_parser("riwayat", help="ekstrak Excel lama (sejak data.history_from) ke data riwayat, tanpa narasi/rilis")
@@ -290,6 +321,10 @@ def main():
             cmd_ekstrak(args)
         elif args.cmd == "riwayat":
             failed = cmd_riwayat(args)
+        elif args.cmd == "segarkan-narasi":
+            cmd_segarkan_narasi(args)
+        elif args.cmd == "cek-kosong":
+            cmd_cek_kosong(args)
         elif args.cmd == "duet-teks":
             cmd_duet_teks(args)
         elif args.cmd == "duet-isi":

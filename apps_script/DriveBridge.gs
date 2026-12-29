@@ -162,3 +162,10 @@ const BRIDGE_ACTIONS_ = {
     return bridgeGet_(r.file_id);
   }
 };
+
+/** Jalankan SEKALI dari editor untuk memberi izin Google Sheets (dipakai read_sheet). */
+function izinSheets() {
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  const f = DriveApp.getFilesByName('Pengaturan Bot').next();
+  console.log('Berhasil: ' + SpreadsheetApp.openById(f.getId()).getName());
+}

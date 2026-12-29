@@ -597,7 +597,7 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
                 continue                          # sementara itu sudah dituntaskan/diambil jalur lain
             fname = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"
             try:                                  # sudah pernah diekstrak (antrean sempat tidak tersimpan)? lewati
-                if st.find(d["folder"], fname):
+                if not d.get("ulang") and st.find(d["folder"], fname):
                     d.update(status="selesai", vver=d.get("vver", VVER))
                     continue
             except Exception:
@@ -605,14 +605,14 @@ def extract_pending(st, max_docs: int = 30, reset_quota: bool = False, budget_s:
             local = cfg.WORK_DIR / f"doc_{re.sub(r'[^A-Za-z0-9_-]', '_', fid)[-60:]}.pdf"
             try:
                 st.download(fid, local)
-                pages = page_texts(local)
+                pages = duet_ekstrak.teks_ocr(st, fid, d)[0] if d.get("ocr") else page_texts(local)
             except Exception as e:
                 d["attempts"] = d.get("attempts", 0) + 1
                 d["status"] = "gagal" if d["attempts"] >= 3 else "coba_lagi"
                 d["error"] = f"unduh/baca PDF: {e}"[:300]
                 log.warning("Dokumen %s tidak bisa dibaca: %s", d["name"], e)
                 continue
-            if _cover_letter(d, q, len(pages)):
+            if not d.get("ulang") and _cover_letter(d, q, len(pages)):
                 d.update(status="dilewati", alasan="surat pengantar (isi ada di lampiran)")
                 log.info("%s: surat pengantar, dilewati.", d["name"])
                 continue
@@ -681,10 +681,18 @@ def _neg(datestr: str) -> str:
 
 
 def _save_result(st, q, fid, d, local, pages, res, now, model: str | None = None):
+    from core import duet_ekstrak, ocr
+    ragu = duet_ekstrak.teks_ocr(st, fid, d)[1] if d.get("ocr") else []
     kind = res.get("jenis") if res.get("jenis") in [k for k, _, _ in KINDS] else d["kind"]
     facts, ok = [], 0
     for f in res.get("fakta", []):
         good, why = verify(f, pages)
+        if good and ragu:                         # hasil OCR: angka harus sama di kedua bacaan
+            h = int(f.get("halaman") or 0) - 1
+            pakai = ocr.angka(f.get("kalimat")) or ocr.angka(f.get("kutipan"))
+            curiga = ocr.tanpa_satuan(f.get("kutipan")) | (set(ragu[h]) if 0 <= h < len(ragu) else set())
+            if pakai & curiga:
+                good, why = False, "angka hasil OCR tidak pasti"
         f["terverifikasi"], f["cek"] = good, why
         f["sumber"] = _source(d["ticker"], kind, res, int(f.get("halaman") or 0))
         facts.append(f)
@@ -699,6 +707,7 @@ def _save_result(st, q, fid, d, local, pages, res, now, model: str | None = None
     d.update(status="selesai", jenis=kind, facts=len(facts), verified=ok, done=datetime.now(timezone.utc).isoformat(),
              vver=VVER)
     d.pop("error", None)
+    d.pop("ulang", None)
     log.info("%s: %d fakta, %d terverifikasi.", d["name"], len(facts), ok)
     try:
         local.unlink()
@@ -712,7 +721,7 @@ VVER = 2   # versi pemeriksa kutipan; dokumen lama diperiksa ulang tanpa memangg
 def reverify(st, q: dict) -> None:
     touched = set()
     for fid, d in q["docs"].items():
-        if d.get("status") != "selesai" or d.get("vver", 1) >= VVER:
+        if d.get("status") != "selesai" or d.get("vver", 1) >= VVER or d.get("ocr"):
             continue
         try:
             name = re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json"

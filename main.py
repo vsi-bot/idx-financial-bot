@@ -210,8 +210,7 @@ def cmd_riwayat(args):
                 line += f"; perlu dicek {r['perlu_cek']}"
             main_ = store.load(tk)
             baru = not main_.get("periods")               # Excel ada, tetapi belum pernah diproses Bot 2
-            salah = [k for k, e in main_.get("periods", {}).items()
-                     if extractor.needs_fix(e, main_.get("currency", "IDR"), main_.get("files", {}).get(k))]
+            salah = [k for k in main_.get("periods", {}) if extractor.perlu_ulang(main_, k)]
             if salah:                                     # data laporan yang jelas salah baca: diekstrak ulang sekali
                 extractor.run(tk)
                 line += f"; data laporan diperbaiki: {salah}"

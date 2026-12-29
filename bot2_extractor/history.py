@@ -85,7 +85,9 @@ def run(ticker: str) -> dict:
             continue
         sig = {"xlsx": x.get("md5"), "v": REV}
         man = manual(ticker, p)
-        if data["files"].get(p.key) in (sig, {**sig, "manual": man["id"]} if man else sig):
+        e, ref = data["periods"].get(p.key), store.akhir_tahun_lalu(data["periods"], p.key)
+        if data["files"].get(p.key) in (sig, {**sig, "manual": man["id"]} if man else sig) and not (
+                e and store.beda_mata_uang(e, ref, e.get("currency") or data["currency"])):
             continue
         local = cfg.WORK_DIR / f"hist_{ticker}_{p.label}.xlsx"
         try:
@@ -105,6 +107,7 @@ def run(ticker: str) -> dict:
             continue
         finally:
             local.unlink(missing_ok=True)
+        store.align(parsed, ref)
         store.ingest(data, parsed, None, sig)
         warn = problems(parsed["cur"])
         if warn:

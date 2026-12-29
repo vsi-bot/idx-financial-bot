@@ -158,3 +158,31 @@ history.parse = lambda p: lengkap
 assert history.run("BREN")["baru"] == ["1Q24"] and history.load("BREN")["periods"]["2024-tw1"]["cur"]["revenue"] == 1.0
 history.parse = asli
 print("OK riwayat manual")
+
+# 8. mata uang salah tulis di Excel (ARCI 3Q26: tertulis Rupiah, angkanya dolar penuh)
+from bot2_extractor import store                                       # noqa: E402
+bs = [row("Total assets", 1171612392.0)]
+meta = {"currency": "IDR", "factor": 1.0, "fx_rate": 17998.0}
+assert X._real_currency(meta, bs) == "USD" and X._real_currency({**meta, "fx_rate": None}, bs) == "IDR"
+assert X._real_currency(meta, [row("Total assets", 1.2e13)]) == "IDR"
+fy = {"currency": "USD", "cur": {"bs_total_assets": 1026763377.0}}
+isi = lambda f, c: {"currency": c, "cur": {"revenue": 459209797.0 * f}, "prior": {"bs_total_assets": 1026763377.0 * f},
+                    "cf_lines": {"investing": [{"cur": 5.0 * f, "prior": None}]}}
+for f in (1.0, 1e3):
+    d8 = isi(f, "IDR")
+    store.align(d8, fy)
+    assert d8["currency"] == "USD" and d8["cur"]["revenue"] == 459209797.0 and d8["cf_lines"]["investing"][0]["cur"] == 5.0
+ganti = isi(16782.0, "IDR")                                             # benar-benar berganti ke rupiah: dibiarkan
+store.align(ganti, fy)
+assert ganti["currency"] == "IDR" and ganti["cur"]["revenue"] == 459209797.0 * 16782.0
+D8 = {"ticker": "ARCI", "currency": "USD", "files": {}, "periods": {"2025-audit": {**fy, "prior": {}},
+      "2026-tw3": {**isi(1.0, "IDR"), "cur": {"bs_total_assets": 1171612392.0}}}}
+assert extractor.perlu_ulang(D8, "2026-tw3") and not extractor.perlu_ulang(D8, "2025-audit")
+D8["periods"]["2026-tw3"]["currency"] = "USD"
+assert not extractor.perlu_ulang(D8, "2026-tw3")
+base = {"name": "A", "template": "general", "industry": "", "subsector": "", "cur": {}, "prior": {}}
+d9 = {"ticker": "X", "periods": {}, "files": {}, "names": {}}
+store.ingest(d9, {**base, "period": "2026-tw3", "currency": "USD"}, None, {})
+store.ingest(d9, {**base, "period": "2025-audit", "currency": "IDR"}, None, {})
+assert d9["currency"] == "USD"                                          # identitas mengikuti laporan terbaru
+print("OK mata uang")

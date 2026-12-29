@@ -1,10 +1,15 @@
 """Data riwayat (sebelum data.start_year) untuk grafik tren dan korelasi indikator.
 
-Hanya Excel IDX yang dibaca (tanpa PDF). Hasil disimpan terpisah di `_Sistem/data_riwayat/KODE.json`, sehingga data
+Hanya Excel IDX yang dibaca (tanpa PDF). Excel yang tidak memuat laporan keuangan diganti angka dari
+`config/riwayat_manual.yaml` bila ada (disalin dari PDF laporan keuangannya). Hasil disimpan terpisah di `_Sistem/data_riwayat/KODE.json`, sehingga data
 laporan, narasi, dan rilis Discord tidak berubah. Aman diulang: file yang sudah diekstrak dilewati.
 """
+import hashlib
+import json
 import logging
 import re
+
+import yaml
 
 from bot2_extractor import store
 from bot2_extractor.idx_excel import parse
@@ -51,6 +56,23 @@ def problems(cur: dict) -> list[str]:
     return out
 
 
+def manual(ticker: str, p: Period) -> dict | None:
+    """Angka dari config/riwayat_manual.yaml dalam bentuk yang sama dengan hasil idx_excel.parse, atau None."""
+    f = cfg.CONFIG_DIR / "riwayat_manual.yaml"
+    d = ((yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.exists() else {}).get(ticker, {}).get(p.label)
+    if not d:
+        return None
+    side = {}
+    for i, s in enumerate(("cur", "prior")):
+        c = side[s] = {k: float(v[i]) * d["satuan"] for k, v in d["angka"].items() if v[i] is not None}
+        c["np_cont"], c["net_profit_core"] = c["np_total"], c["net_profit"]
+        c["operating_profit"] = c["pbt"] + c["fin_cost"]          # sama dengan Excel "by nature": proksi EBIT
+        c["non_operating"] = -c["fin_cost"]
+    return {"period": p.key, "name": d["nama"], "currency": d["mata_uang"], "template": "general",
+            "industry": d["industri"], "subsector": d["subsektor"], "audit": d["audit"], **side,
+            "id": hashlib.md5(json.dumps(d, sort_keys=True).encode()).hexdigest()[:12]}
+
+
 def run(ticker: str) -> dict:
     """Ekstrak periode riwayat yang belum ada. Mengembalikan {'baru': [...], 'gagal': {...}, 'periode': n}."""
     st = get_storage()
@@ -62,12 +84,18 @@ def run(ticker: str) -> dict:
         if not x:
             continue
         sig = {"xlsx": x.get("md5"), "v": REV}
-        if data["files"].get(p.key) == sig:
+        man = manual(ticker, p)
+        if data["files"].get(p.key) in (sig, {**sig, "manual": man["id"]} if man else sig):
             continue
         local = cfg.WORK_DIR / f"hist_{ticker}_{p.label}.xlsx"
         try:
             st.download(x["id"], local)
-            parsed = parse(local)
+            try:
+                parsed = parse(local)
+            except ValueError:
+                if not man:
+                    raise
+                parsed, sig = man, {**sig, "manual": man["id"]}
             if parsed["period"] != p.key:
                 raise ValueError(f"isi file periode {parsed['period']}")
             if parsed["template"] == "unsupported":

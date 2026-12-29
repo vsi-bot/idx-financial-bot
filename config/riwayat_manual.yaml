@@ -1,0 +1,47 @@
+# Data riwayat yang diisi dari PDF laporan keuangan karena Excel IDX di Drive tidak memuat laporannya.
+# Dipakai hanya bila Excel periode itu gagal dibaca; Excel lengkap yang diunggah kemudian otomatis didahulukan.
+# Angka [periode berjalan, pembanding] ditulis seperti di PDF, lalu dikali `satuan`. Pembanding neraca = akhir tahun lalu.
+BREN:
+  1Q24:
+    # BREN_1Q24_PT BREN 31 MARET 2024 - RELEASED.pdf: Lampiran 1-4, Catatan 8 (piutang usaha), Catatan 20 (pendapatan).
+    # Laba rugi dan arus kas dicocokkan dengan kolom pembanding Excel 1Q25; neraca akhir 2023 dengan Excel FY23.
+    sumber: PDF laporan keuangan 31 Maret 2024
+    nama: PT Barito Renewables Energy Tbk.
+    mata_uang: USD
+    satuan: 1000
+    industri: Umum / General
+    subsektor: J4. Utilities
+    audit: Tidak Diaudit / Unaudit
+    angka:
+      revenue: [145410, 147083]
+      fin_cost: [32456, 33303]
+      pbt: [72702, 76321]
+      tax: [35554, 36659]
+      np_total: [37148, 39662]
+      net_profit: [28837, 29245]
+      np_nci: [8311, 10417]
+      "rev_seg::Sales of electricity": [66474, 66840]
+      "rev_seg::Sales of steam": [30366, 32068]
+      "rev_seg::Operating lease income": [38644, 38041]
+      "rev_seg::Finance lease income": [9908, 10125]
+      "rev_seg::Management fee": [18, 9]
+      cf_cfo: [90038, 98030]
+      cf_capex: [10082, 320]
+      cf_cfi: [-26647, -2514]
+      cf_cff: [7014, 6560]
+      cf_netchg: [70405, 102076]
+      cf_end_cash: [318192, 271407]
+      bs_receivables: [99951, 103490]
+      bs_inventories: [15188, 14854]
+      bs_payables: [15434, 15367]
+      bs_cash: [318192, 247787]
+      bs_cur_assets: [787593, 652787]
+      bs_noncur_assets: [2865952, 2855644]
+      bs_total_assets: [3653545, 3508431]
+      bs_cur_liab: [268990, 236296]
+      bs_noncur_liab: [2692725, 2621797]
+      bs_total_liab: [2961715, 2858093]
+      bs_equity_parent: [472818, 444109]
+      bs_equity_nci: [219012, 206229]
+      bs_equity: [691830, 650338]
+      bs_debt: [2056696, 1987269]      # pinjaman + liabilitas sewa, lancar dan tidak lancar

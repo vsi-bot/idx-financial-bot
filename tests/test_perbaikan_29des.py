@@ -132,3 +132,29 @@ assert (len(r["ocr"]), len(r["ulang"]), r["wajar"], r["gagal"]) == (1, 1, 2, 0),
 assert h[D["a"]].get("ocr") and h[D["b"]]["status"] == "antre" and h[D["c"]]["kosong_ok"] and h[D["d"]]["status"] == "selesai"
 assert de.cek_kosong(st, docs.load_queue(st))["wajar"] == 0             # tidak diperiksa dua kali
 print("OK pemilahan")
+
+# 7. Excel tanpa laporan keuangan (BREN 1Q24): angka dari PDF lewat config/riwayat_manual.yaml
+from bot2_extractor import history                                    # noqa: E402
+from core.periods import Period                                       # noqa: E402
+m = history.manual("BREN", Period.parse_label("1Q24"))
+for c in (m["cur"], m["prior"]):
+    assert c["bs_total_liab"] + c["bs_equity"] == c["bs_total_assets"] == c["bs_cur_assets"] + c["bs_noncur_assets"]
+    assert c["bs_cur_liab"] + c["bs_noncur_liab"] == c["bs_total_liab"]
+    assert c["bs_equity_parent"] + c["bs_equity_nci"] == c["bs_equity"]
+    assert c["pbt"] - c["tax"] == c["np_total"] == c["net_profit"] + c["np_nci"]
+    assert sum(v for k, v in c.items() if k.startswith("rev_seg::")) == c["revenue"]
+    assert c["cf_cfo"] + c["cf_cfi"] + c["cf_cff"] == c["cf_netchg"]
+hf = Path(st.folder(f"{history.F['emiten']}/BREN/1Q24"))
+(hf / "BREN.xlsx").write_bytes(b"x")
+def tolak(p):
+    raise ValueError("Excel hanya berisi informasi umum")
+asli, history.parse = history.parse, tolak
+assert history.run("BREN")["baru"] == ["1Q24"] and history.run("BREN")["baru"] == []       # sekali saja
+e = history.load("BREN")["periods"]["2024-tw1"]
+assert e["cur"]["revenue"] == 145410000 and "perlu_cek" not in e
+lengkap = {**m, "cur": {**m["cur"], "revenue": 1.0}}                  # Excel lengkap diunggah kemudian: didahulukan
+history.parse = lambda p: lengkap
+(hf / "BREN.xlsx").write_bytes(b"y")
+assert history.run("BREN")["baru"] == ["1Q24"] and history.load("BREN")["periods"]["2024-tw1"]["cur"]["revenue"] == 1.0
+history.parse = asli
+print("OK riwayat manual")

@@ -15,7 +15,7 @@ from core.storage import get_storage
 log = logging.getLogger(__name__)
 F = cfg.FOLDERS
 HIST_DIR = f"{F['system']}/data_riwayat"
-REV = "2026-12"                  # naikkan bila pemetaan Excel berubah (memicu ekstrak ulang riwayat)
+REV = "2026-12b"                 # naikkan bila pemetaan Excel berubah (memicu ekstrak ulang riwayat)
 
 
 def load(ticker: str) -> dict:
@@ -41,7 +41,7 @@ def problems(cur: dict) -> list[str]:
     out = []
     rev = cur.get("revenue")
     seg = sum(v for k, v in cur.items() if k.startswith("rev_seg::") and v)
-    if cur.get("_revenue_proxy"):
+    if cur.get("_revenue_proxy") == 1.0:           # 2 = premi asuransi (TUGU), memang acuannya
         out.append("baris pendapatan tidak ditemukan")
     if rev and seg and abs(seg / rev - 1) > 0.02:
         out.append(f"pendapatan per jenis berbeda {seg / rev - 1:+.1%} dari total")

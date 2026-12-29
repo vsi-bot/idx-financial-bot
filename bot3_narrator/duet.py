@@ -15,6 +15,7 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from core import config as cfg
 
@@ -78,6 +79,14 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
     except Exception as e:
         log.info("%s: stock info belum lengkap: %s", data["ticker"], e)
         info = {}
+    try:                                           # persen dihitung dari angka penuh, sama dengan tabel PDF/Word
+        from bot2_extractor import metrics
+        from bot3_narrator import narrative
+        t2 = metrics.build(data, P, exact=True)
+        title2, paras2, _ = narrative.build(t2, data)
+        table, title, paras = t2, title2, paras2
+    except Exception as e:
+        log.warning("%s: paket memakai angka tabel Discord: %s", data["ticker"], e)
     hl = [title] + [p for p in paras if p and not p.startswith("**Perlu")]
     try:                                           # NIM versi emiten (sama dengan yang tampil di laporan)
         from bot3_narrator import report_v2
@@ -86,6 +95,40 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
         log.info("%s: NIM emiten tidak dipakai di paket: %s", data["ticker"], e)
     pkg = build_package(data, P, table, info, facts, hl)
     return write_package(st, pkg)
+
+
+def refresh_packages(st) -> list[str]:
+    """Paket narasi yang sudah ada di antrean dibuat ulang dengan angka terbaru; hasil Duet yang angkanya tidak lagi
+    cocok dikembalikan untuk ditulis ulang (riwayat evaluasi dipertahankan)."""
+    from bot2_extractor import metrics, store
+    from core.periods import Period
+    folder, out = st.folder(f"{DIR}/antrean"), []
+    for f in st.list(folder):
+        m = re.fullmatch(r"([A-Z]{4})_(\w+)\.json", f["name"])
+        if not m:
+            continue
+        kode, P = m.group(1), Period.parse_label(m.group(2))
+        try:
+            old = json.loads(Path(st.download(f["id"], cfg.WORK_DIR / f"lama_{f['name']}")).read_text(encoding="utf-8"))
+            data = store.load(kode)
+            queue(st, data, P, metrics.build(data, P), [], "")
+            new = st.find(folder, f["name"])
+            pkg = json.loads(Path(st.download(new["id"], cfg.WORK_DIR / f"baru_{f['name']}")).read_text(encoding="utf-8"))
+            if old.get("evaluasi_sebelumnya"):
+                pkg["evaluasi_sebelumnya"] = old["evaluasi_sebelumnya"]
+                write_package(st, pkg)
+            res, why = read_result(st, kode, P, pkg)
+            if res:
+                out.append(f"{kode} {P.label}: paket diperbarui, narasi masih cocok")
+            elif why in ("belum ada narasi Duet", "folder hasil belum ada"):
+                out.append(f"{kode} {P.label}: paket diperbarui, menunggu narasi")
+            else:
+                send_back(st, kode, P, pkg, why)
+                out.append(f"{kode} {P.label}: narasi dikembalikan untuk ditulis ulang ({why[:160]})")
+        except Exception as e:
+            log.warning("%s: paket gagal diperbarui: %s", f["name"], e)
+            out.append(f"{kode} {P.label}: gagal ({e})")
+    return out
 
 
 def key(kode, P):

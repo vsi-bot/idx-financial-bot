@@ -40,7 +40,7 @@ def _pick(v):
     return [v[0], v[1], v[3], v[4]]
 
 
-def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) -> dict:
+def build_view(c, m, rows, store, period: Period, evidence: dict | None = None, exact: bool = False) -> dict:
     tpl = store["template"]
     bank = tpl.startswith("bank")
     sharia = tpl == "bank_sharia"
@@ -50,7 +50,7 @@ def build_view(c, m, rows, store, period: Period, evidence: dict | None = None) 
     out = []
 
     def rnd(v):
-        return None if v is None else round(v / SC, DEC)
+        return None if v is None else (v / SC if exact else round(v / SC, DEC))
 
     def gr(a, b):
         a, b = rnd(a), rnd(b)

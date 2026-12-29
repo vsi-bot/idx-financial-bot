@@ -17,6 +17,7 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from core import config as cfg
 
@@ -73,8 +74,8 @@ def _pdf_size(st, fid: str, d: dict, cache: dict) -> int:
 
 def ensure_teks(st, fid: str, d: dict) -> str:
     """Buat (atau pakai yang ada) KODE__<file_id>.teks.json di ekstrak/teks; kembalikan ID Drive-nya.
-    Teks dari docs.page_texts: pdfplumber extract_text() yang sama dengan pencocok kutipan bot, tanpa OCR.
-    Halaman kosong (hasil scan) tetap disimpan apa adanya."""
+    Teks dari docs.page_texts: pdfplumber extract_text() yang sama dengan pencocok kutipan bot.
+    Dokumen bertanda `ocr` (hasil scan): halaman kosong diisi hasil OCR, angka yang meragukan dicatat di `ragu`."""
     from core import docs
     folder = st.folder(TEKS_DIR)
     name = teks_name(fid, d)
@@ -83,10 +84,14 @@ def ensure_teks(st, fid: str, d: dict) -> str:
         return ex["id"]
     local = cfg.WORK_DIR / f"duett_{_safe(fid)}.pdf"
     st.download(fid, local)
-    pages = docs.page_texts(local)
+    pages, extra = docs.page_texts(local), {}
+    if d.get("ocr"):
+        from core import ocr
+        pages, ragu = ocr.halaman(local, pages)
+        extra = {"ocr": True, "ragu": ragu}
     out = cfg.WORK_DIR / f"duett_{_safe(fid)}.teks.json"
     out.write_text(json.dumps({"file_id": fid, "kode": d["ticker"], "nama_file": d["name"],
-                               "jumlah_halaman": len(pages), "halaman": pages}, ensure_ascii=False),
+                               "jumlah_halaman": len(pages), "halaman": pages, **extra}, ensure_ascii=False),
                    encoding="utf-8")
     info = st.upload(out, folder, name, "application/json")
     try:
@@ -96,6 +101,15 @@ def ensure_teks(st, fid: str, d: dict) -> str:
     if not info or not info.get("id"):
         raise RuntimeError(f"unggah {name} tidak mengembalikan ID")
     return info["id"]
+
+
+def teks_ocr(st, fid: str, d: dict) -> tuple[list[str], list[list[str]]]:
+    """(teks per halaman, angka ragu per halaman) dokumen scan; dibuat bila belum ada."""
+    lj = cfg.WORK_DIR / f"ocr_{_safe(fid)}.json"
+    if not lj.exists():
+        st.download(ensure_teks(st, fid, d), lj)
+    x = json.loads(lj.read_text(encoding="utf-8"))
+    return x["halaman"], x.get("ragu") or []
 
 
 def _package(fid: str, d: dict, prompt: str, teks_id: str = "") -> dict:
@@ -200,7 +214,7 @@ def export(st, q: dict, order: list, force: bool = False, jumlah: int | None = N
             if d["ticker"] not in subs:
                 subs[d["ticker"]] = (store.load(d["ticker"]) or {}).get("subsector")
             teks_id = ""
-            if _pdf_size(st, fid, d, sizes) >= TEKS_MIN_BYTES:
+            if d.get("ocr") or _pdf_size(st, fid, d, sizes) >= TEKS_MIN_BYTES:
                 try:
                     teks_id = ensure_teks(st, fid, d)          # teks dulu sampai berhasil, baru paketnya
                 except Exception as e:
@@ -269,7 +283,7 @@ def ingest(st, q: dict) -> set:
                     pk = st.find(antrean, nm)
                     if pk:
                         _done(st, pk, antrean)
-            if d and d.get("status") == "selesai":
+            if d and d.get("status") in ("selesai", "rusak"):
                 _drop_teks(st, fid, d)
         beres.clear()
 
@@ -295,7 +309,19 @@ def ingest(st, q: dict) -> set:
             local = cfg.WORK_DIR / f"duetp_{_safe(fid)}.pdf"
             try:
                 st.download(fid, local)
-                pages = docs.page_texts(local)
+                try:
+                    pages = teks_ocr(st, fid, d)[0] if d.get("ocr") else docs.page_texts(local)
+                except Exception as e:
+                    if d.get("ocr") or res["fakta"]:
+                        raise
+                    _rusak(d, e)                          # PDF rusak dan Claude juga tidak bisa membacanya
+                    beres.append((f, fid, d))
+                    continue
+                if perlu_ocr(d, pages, res):
+                    ulangi(d, ocr=True)
+                    beres.append((f, fid, d))
+                    log.info("%s: hasil scan tanpa teks, diulang dengan OCR.", d["name"])
+                    continue
                 docs._save_result(st, q, fid, d, local, pages, res, now, model="claude-duet")
                 d.pop("klaim_claude", None)
                 touched.add(d["ticker"])
@@ -307,6 +333,78 @@ def ingest(st, q: dict) -> set:
             tutup()
     tutup()
     return touched
+
+
+WAJAR = re.compile(r"surat pengantar (?!dan )|cover letter|daftar hadir|attend|formulir|perubahan (waktu|jadwal)|"
+                   r"versi (awal|bahasa)|salinan|bukti publikasi|laporan keuangan audit", re.I)
+
+
+def perlu_ocr(d: dict, pages: list[str], res: dict) -> bool:
+    """Dokumen scan (>= 2 halaman tanpa teks) yang hasilnya kosong dan bukan surat pengantar/daftar hadir."""
+    kosong = sum(1 for p in pages if not (p or "").strip())
+    return (not d.get("ocr") and not res.get("fakta") and kosong >= 2 and kosong >= len(pages) / 2
+            and not WAJAR.search(res.get("judul") or ""))
+
+
+def ulangi(d: dict, ocr: bool = False) -> None:
+    """Dokumen kembali ke antrean walaupun .facts.json lamanya sudah ada."""
+    for k in ("facts", "verified", "done", "error", "klaim_claude", "vver"):
+        d.pop(k, None)
+    d.update(status="antre", attempts=0, ulang=datetime.now(timezone.utc).isoformat())
+    if ocr:
+        d["ocr"] = True
+
+
+def _rusak(d: dict, e: Exception) -> None:
+    from core import activity
+    d.pop("klaim_claude", None)
+    d.update(status="rusak", alasan=f"PDF rusak, perlu diunggah ulang: {e}"[:200])
+    activity.add(f"{d['ticker']}: PDF rusak dan dilewati, mohon unggah ulang: {d['name']}", "warn")
+    log.warning("%s: PDF rusak, dilewati (%s).", d["name"], e)
+
+
+def cek_kosong(st, q: dict) -> dict:
+    """Pilah dokumen 'selesai' tanpa fakta (sekali per dokumen): yang seharusnya ada isinya kembali ke antrean.
+    - hasil scan >= 2 halaman yang bukan surat pengantar/daftar hadir -> diulang dengan OCR
+    - hasil Gemini yang teksnya panjang (>= 3 halaman atau >= 3.000 huruf) -> diulang"""
+    from core import docs
+    n = {"ocr": [], "ulang": [], "wajar": 0, "gagal": 0}
+    for fid, d in list(q["docs"].items()):
+        if d.get("status") != "selesai" or d.get("facts") or d.get("kosong_ok") or d.get("ocr"):
+            continue
+        try:
+            f = st.find(d["folder"], re.sub(r"\.pdf$", "", d["name"], flags=re.I) + ".facts.json")
+            lj = cfg.WORK_DIR / f"kosong_{_safe(fid)}.json"
+            old = json.loads(Path(st.download(f["id"], lj)).read_text(encoding="utf-8")) if f else {}
+            fk = old.get("fakta") or []
+            if fk:                                     # hanya jumlahnya yang belum tercatat
+                d.update(facts=len(fk), verified=sum(1 for x in fk if x.get("terverifikasi")))
+                continue
+            scan, gem = (old.get("halaman_tanpa_teks") or 0) >= 2, not str(old.get("model") or "").startswith("claude")
+            if WAJAR.search(old.get("judul") or "") or not (scan or gem):
+                d["kosong_ok"] = True
+                n["wajar"] += 1
+                continue
+            lp = lj.with_suffix(".pdf")
+            st.download(fid, lp)
+            pages = docs.page_texts(lp)
+            lp.unlink(missing_ok=True)
+            if perlu_ocr(d, pages, old):
+                ulangi(d, ocr=True)
+                n["ocr"].append(d["name"])
+            elif gem and (len(pages) >= 3 or sum(map(len, pages)) >= 3000):
+                ulangi(d)
+                n["ulang"].append(d["name"])
+            else:
+                d["kosong_ok"] = True
+                n["wajar"] += 1
+        except Exception as e:
+            log.warning("%s belum bisa diperiksa: %s", d["name"], e)
+            n["gagal"] += 1
+        if (len(n["ocr"]) + len(n["ulang"]) + n["wajar"]) % 25 == 0:
+            docs.save_queue(st, q)
+    docs.save_queue(st, q)
+    return n
 
 
 def release(st, q: dict) -> int:
@@ -378,6 +476,10 @@ def pulihkan(st, q: dict) -> tuple[int, int]:
                 lj = cfg.WORK_DIR / f"duetf_{_safe(fid)}.json"
                 st.download(f["id"], lj)
                 doc = json.loads(lj.read_text(encoding="utf-8"))
+                if d.get("ulang") and (doc.get("diekstrak") or "") < d["ulang"]:
+                    d.pop("klaim_claude", None)          # hasil lama; dokumen ini memang diminta diulang
+                    lepas += 1
+                    continue
                 fk = doc.get("fakta") or []
                 d.update(status="selesai", jenis=doc.get("jenis") or d["kind"], facts=len(fk),
                          verified=sum(1 for x in fk if x.get("terverifikasi")),

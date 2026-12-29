@@ -196,8 +196,9 @@ def _group_of(name, rules):
     return None
 
 
-def build(store: dict, period: Period) -> dict:
-    """Model tabel ringkas untuk investor (Excel & gambar) + metrik untuk narasi."""
+def build(store: dict, period: Period, exact: bool = False) -> dict:
+    """Model tabel ringkas untuk investor (Excel & gambar) + metrik untuk narasi.
+    exact=True: pertumbuhan dari angka penuh, sama dengan tabel laporan PDF/Word (dipakai paket narasi laporan lengkap)."""
     c = Calc(store, period)
     names = store.get("names", {})
     tpl = store["template"]
@@ -209,7 +210,7 @@ def build(store: dict, period: Period) -> dict:
     tol = _cfg.SETTINGS.get("validation", {}).get("rounding_note_pct", 3.0) / 100
 
     def rnd(v):
-        return None if v is None else round(v / SC, DEC) * SC
+        return v if v is None or exact else round(v / SC, DEC) * SC
 
     G = _cfg.SETTINGS.get("growth", {})
 
@@ -557,7 +558,7 @@ def build(store: dict, period: Period) -> dict:
     cols = [period.same_last_year().cum_label, period.cum_label, period.same_last_year().q_label,
             period.prev().q_label, period.q_label]
     from bot2_extractor.view import build_view
-    view = build_view(c, m, rows, store, period, (store["periods"].get(period.key) or {}).get("evidence"))
+    view = build_view(c, m, rows, store, period, (store["periods"].get(period.key) or {}).get("evidence"), exact)
     return {"view": view, "evidence": (store["periods"].get(period.key) or {}).get("evidence") or {},"rows": rows, "m": m, "cols": cols, "unit": unit, "period": period, "template": tpl,
             "q_available": m["net_profit"]["vals"][4] is not None, "decimals": DEC,
             "untranslated": untranslated, **checks}

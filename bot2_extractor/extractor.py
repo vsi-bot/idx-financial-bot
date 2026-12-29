@@ -35,6 +35,23 @@ def _period_folders(st, ticker):
 BANK_PARSER_REV = "ea-2026-12"   # naikkan bila pemetaan neraca bank berubah (memicu ekstrak ulang file bank)
 
 
+FIX_REV = "2026-12b"             # perbaikan skala angka, dana tabarru', dan total aset salah ketik (29 Des 2026)
+
+
+def needs_fix(entry: dict | None, currency: str, sig_old: dict | None) -> bool:
+    """Data tersimpan yang jelas salah baca (aset terlalu kecil atau neraca tidak seimbang): ekstrak ulang sekali saja."""
+    from bot2_extractor.idx_excel import MIN_ASSETS
+    if not entry or (sig_old or {}).get("fix") == FIX_REV:
+        return False
+    c = entry.get("cur") or {}
+    ta, tl, eq = (c.get(k) for k in ("bs_total_assets", "bs_total_liab", "bs_equity"))
+    if not ta:
+        return False
+    if ta < MIN_ASSETS.get(currency, 0) / 10:
+        return True
+    return tl is not None and eq is not None and abs((tl + eq + (c.get("bs_syirkah") or 0)) / ta - 1) > 0.005
+
+
 def run(ticker: str, force: bool = False) -> dict:
     st = get_storage()
     data = store.load(ticker)
@@ -52,7 +69,11 @@ def run(ticker: str, force: bool = False) -> dict:
         sig = {"xlsx": xlsx.get("md5"), "pdf": pdf.get("md5") if pdf else None, "pres": pres.get("md5") if pres else None}
         if str(data.get("template", "")).startswith("bank"):
             sig["v"] = BANK_PARSER_REV               # definisi aset produktif (NIM) berubah -> ekstrak ulang sekali
-        if not force and data["files"].get(p.key) == sig:
+        old_sig = data["files"].get(p.key) or {}
+        fix = needs_fix(data["periods"].get(p.key), data.get("currency", "IDR"), old_sig)
+        if fix or old_sig.get("fix"):
+            sig["fix"] = FIX_REV if fix else old_sig["fix"]
+        if not force and not fix and old_sig == sig:
             continue
         local_x = cfg.WORK_DIR / f"{ticker}_{p.label}.xlsx"
         st.download(xlsx["id"], local_x)

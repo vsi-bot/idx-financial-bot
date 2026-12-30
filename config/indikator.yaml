@@ -73,6 +73,7 @@ katalog:
     db: ekonomi
     tab: ID - Loan Growth YoY
     tampil: persen_bulan
+    cek_janggal: true            # TradingView: Feb 2024 = 22,75% dan Feb 2025 = 0,0% (tidak wajar)
     bagian: industri
     judul: Pertumbuhan Kredit Perbankan
     nama: Kredit perbankan nasional

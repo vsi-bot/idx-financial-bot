@@ -268,71 +268,89 @@ def _polos(c):
     c.x_axis.tickLblPos = "low"
 
 
+def _tiga_label(nilai, desimal, atas):
+    """Label angka hanya di titik tertinggi, terendah, dan terbaru, sama dengan grafik di PDF."""
+    from openpyxl.chart.label import DataLabel, DataLabelList
+    ada = [(v, i) for i, v in enumerate(nilai) if v is not None]
+    rendah = min(ada, key=lambda t: (t[0], -t[1]))[1] if ada else None
+    titik = {max(ada)[1], rendah, ada[-1][1]} if ada else set()
+    d, fmt = DataLabelList(), "#,##0" + ("." + "0" * desimal if desimal else "")
+
+    def isi(o, tampil):
+        for a in ("showSerName", "showCatName", "showLegendKey", "showPercent", "showBubbleSize"):
+            setattr(o, a, False)
+        o.showVal = tampil
+        return o
+    d.dLbl = [isi(DataLabel(idx=i, numFmt=fmt, dLblPos="outEnd" if not atas else "b" if i == rendah else "t"), True)
+              for i in sorted(titik)]
+    return isi(d, False)
+
+
 def write_chart_sheet(wb: Workbook, figs: list[dict]) -> None:
-    """Satu sheet berisi semua grafik laporan (grafik Excel asli) beserta datanya di sebelah kanan."""
+    """Satu sheet berisi semua grafik laporan (grafik Excel asli); data tiap grafik berdampingan di sebelah kanan.
+    Rentang dan labelnya sama dengan grafik di PDF (spec `gambar`)."""
     from openpyxl.chart import BarChart, LineChart, Reference
-    from openpyxl.chart.label import DataLabelList
     from openpyxl.chart.shapes import GraphicalProperties
+
+    from bot3_narrator.gambar import nama_x
     ws = wb.create_sheet("Grafik")
     ws.sheet_view.showGridLines = False
-    KOL, TINGGI, r = 12, 20, 1                                 # data mulai kolom L; tiap grafik 20 baris
+    KOL, TINGGI, r = 12, 20, 1                                 # data mulai kolom L, semuanya dari baris 1
     for fig in figs:
+        g = fig["gambar"]
+        seri, n, tumpuk = g["seri"], len(g["x"]), g["jenis"] == "tumpuk"
         ws.cell(row=r, column=1, value=f"Figure {fig['no']}. {fig['judul']}").font = Font(name=F, bold=True, size=10,
                                                                                          color=SECTION)
         ws.cell(row=r + TINGGI - 2, column=1, value=fig["sumber"]).font = Font(name=F, size=8, italic=True,
                                                                                color="7F7F7F")
-        for j, h in enumerate([""] + [x["nama"] for x in fig["seri"]]):
-            c = ws.cell(row=r + 1, column=KOL + j, value=h)
+        ws.cell(row=1, column=KOL, value=f"Figure {fig['no']}").font = Font(name=F, bold=True, size=9, color=SECTION)
+        for j, h in enumerate([""] + [x["nama"] for x in seri]):
+            c = ws.cell(row=2, column=KOL + j, value=h)
             c.font, c.fill = Font(name=F, bold=True, color="FFFFFF", size=9), PatternFill("solid", fgColor=NAVY)
-        for i, l in enumerate(fig["label"]):
-            ws.cell(row=r + 2 + i, column=KOL, value=l).font = Font(name=F, size=9)
-            for j, x in enumerate(fig["seri"], 1):
-                c = ws.cell(row=r + 2 + i, column=KOL + j, value=x["nilai"][i])
+            ws.column_dimensions[get_column_letter(KOL + j)].width = 16
+        for i, l in enumerate(g["x"]):
+            ws.cell(row=3 + i, column=KOL, value=nama_x(l, g["freq"])).font = Font(name=F, size=9)
+            for j, x in enumerate(seri, 1):
+                c = ws.cell(row=3 + i, column=KOL + j, value=x["nilai"][i])
                 c.font = Font(name=F, size=9)
-                c.number_format = "#,##0" + ("." + "0" * fig["desimal"] if fig["desimal"] else "")
-        n = len(fig["label"])
-        kelompok = [[j] for j in range(len(fig["seri"]))] if fig.get("berdampingan") else [range(len(fig["seri"]))]
-        for g, idx in enumerate(kelompok):
-            idx = list(idx)
-            garis = all(fig["seri"][j].get("tipe") in ("garis", "tangga") for j in idx)
+                c.number_format = "#,##0" + ("." + "0" * x["desimal"] if x["desimal"] else "")
+        pisah = not tumpuk and g["freq"] and 1 < len(seri) <= 3 and n > 8 and all(x["jenis"] == "batang" for x in seri)
+        for q, idx in enumerate([[j] for j in range(len(seri))] if pisah else [list(range(len(seri)))]):
+            garis = all(seri[j]["jenis"] in ("garis", "tangga") for j in idx)
             ch = LineChart() if garis else BarChart()
             if not garis:
                 ch.type, ch.gapWidth = "col", 60
-                if fig.get("tumpuk"):
+                if tumpuk:
                     ch.grouping, ch.overlap = "stacked", 100
             for j in idx:
-                ch.add_data(Reference(ws, min_col=KOL + 1 + j, min_row=r + 1, max_row=r + 1 + n), titles_from_data=True)
-            ch.set_categories(Reference(ws, min_col=KOL, min_row=r + 2, max_row=r + 1 + n))
+                ch.add_data(Reference(ws, min_col=KOL + 1 + j, min_row=2, max_row=2 + n), titles_from_data=True)
+            ch.set_categories(Reference(ws, min_col=KOL, min_row=3, max_row=2 + n))
             for x, j in zip(ch.series, idx):
-                w = fig["seri"][j]["warna"].lstrip("#")
+                w = seri[j]["warna"].lstrip("#")
                 if garis:
                     x.graphicalProperties = GraphicalProperties()
-                    x.graphicalProperties.line.solidFill, x.graphicalProperties.line.width = w, 28575
-                    x.marker.symbol, x.marker.size, x.smooth = "circle", 6, False
-                    x.marker.graphicalProperties = GraphicalProperties(solidFill=w)
-                    x.marker.graphicalProperties.line.noFill = True
+                    x.graphicalProperties.line.solidFill = w
+                    x.graphicalProperties.line.width = 15875 if g["freq"] == "H" else 28575
+                    x.marker.symbol, x.smooth = "none", False
                 else:
                     x.graphicalProperties = GraphicalProperties(solidFill=w)
                     x.graphicalProperties.line.noFill = True
-            if not fig.get("tumpuk"):
-                ch.dataLabels = DataLabelList()
-                ch.dataLabels.showVal = True
-                for a in ("showSerName", "showCatName", "showLegendKey", "showPercent"):
-                    setattr(ch.dataLabels, a, False)
-                ch.dataLabels.position = "t" if garis else "outEnd"
+                if not tumpuk:
+                    x.dLbls = _tiga_label(seri[j]["nilai"], seri[j]["desimal"], garis)
             _polos(ch)
-            if fig.get("sumbu_bebas"):
+            if g["freq"] and n > 12:
+                ch.x_axis.tickLblSkip = ch.x_axis.tickMarkSkip = -(-n // 10)
+            v = [y for j in idx for y in seri[j]["nilai"] if y is not None]
+            if garis and min(v) > 0:
                 from bot3_narrator.figur import _sumbu
-                lo, hi, st = _sumbu([y for j in idx for y in fig["seri"][j]["nilai"]], False)
-                ch.y_axis.scaling.min, ch.y_axis.scaling.max, ch.y_axis.majorUnit = lo, hi, st
+                ch.y_axis.scaling.min, ch.y_axis.scaling.max, ch.y_axis.majorUnit = _sumbu(v, False)
             ch.legend.position = "b"
-            ch.width, ch.height = (19.5, 8.6) if len(kelompok) == 1 else (9.7, 8.6)
-            ws.add_chart(ch, f"{'A' if g == 0 else 'F'}{r + 1}")
+            ch.width, ch.height = (9.7, 8.6) if pisah else (19.5, 8.6)
+            ws.add_chart(ch, f"{'AF'[q] if q < 2 else 'K'}{r + 1}")
+        KOL += len(seri) + 2
         r += TINGGI
-    for col in range(1, KOL - 1):
+    for col in range(1, 11):
         ws.column_dimensions[get_column_letter(col)].width = 10
-    for col in range(KOL, KOL + 6):
-        ws.column_dimensions[get_column_letter(col)].width = 18
 
 
 def save_workbook(path: Path, tables: list[dict], store: dict, figs: list[dict] | None = None) -> Path:

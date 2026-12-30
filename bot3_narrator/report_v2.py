@@ -569,12 +569,16 @@ table.t tr.grp td{{font-weight:700;padding-top:1.6mm;border-bottom:.5pt solid #7
 .l2{{left:{ML}mm;top:50mm;width:62mm}}
 .flow.r2{{left:76mm;width:{PW - ML - 76}mm;height:204mm}}
 .fn2{{left:{ML}mm;top:256mm;width:{CW}mm;height:11mm;overflow:hidden;font-size:6.5pt;color:#404040;line-height:1.35;columns:2;column-gap:7mm}}
-.blk{{height:105.5mm;overflow:hidden}}
+.blk{{height:108.6mm;overflow:hidden}}.flow.gfk{{height:217.5mm}}
 .cap{{border-top:.75pt solid #000;border-bottom:.75pt solid #000;font-size:9pt;line-height:5.4mm;padding:0 1mm;margin-bottom:1.5mm;white-space:nowrap}}
 .cap b{{display:inline-block;width:17mm}}
-.blk svg{{width:112mm;height:52mm;display:block;margin:0 auto;font-family:SL}}
-.flow .blk .src{{text-align:center;font-size:7pt;margin:.6mm 0 1.6mm}}
-.flow .blk p{{font-size:1em;margin:0 0 1.3mm}}
+.flow .blk .src{{text-align:left;font-size:6.6pt;margin:.4mm 0 1.4mm;line-height:1.25}}
+.flow .blk p{{font-size:1em;margin:0 0 1.1mm;line-height:1.28}}
+.blk h4{{font-size:11.5pt;font-weight:700;color:#C00000;line-height:1.2;margin:0 0 1.2mm;white-space:nowrap;overflow:hidden}}
+.crt h2{{font-size:19pt;font-weight:300;line-height:1.18;color:#C00000;margin:1mm 0 5mm}}
+.ck{{display:grid;grid-template-columns:43mm 1fr;gap:6mm;border-top:.75pt solid #C00000;padding:4mm 0 4.6mm}}
+.ck .n{{font-size:22pt;font-weight:700;color:#C00000;line-height:1.1}}.ck .n span{{display:block;font-size:8.5pt;font-weight:300;color:#000;line-height:1.3;margin-top:1.4mm}}
+.ck h4{{font-size:12pt;font-weight:700;margin:0 0 1.4mm;line-height:1.2}}.flow.crt .ck p{{font-size:10pt;line-height:1.42;margin:0;text-align:left}}
 .note{{font-size:6.5pt;color:#404040;line-height:1.35;margin:0 0 4mm}}
 .fn{{font-size:6.5pt;color:#404040;line-height:1.35;margin-top:2mm}}
 """
@@ -713,6 +717,7 @@ def page2(nar, company, kode, img, n, kiri=""):
 
 def pages_grafik(figs, img, n) -> list[str]:
     """Dua grafik per halaman; bagian berikutnya menyambung di halaman yang sama bila jumlahnya ganjil."""
+    from bot3_narrator import gambar
     from bot3_narrator.figur import BAGIAN
     out = []
     for i in range(0, len(figs), 2):
@@ -721,15 +726,31 @@ def pages_grafik(figs, img, n) -> list[str]:
         judul = "Tinjauan Makro Ekonomi dan Industri" if nama == [BAGIAN["makro"], BAGIAN["industri"]] else \
             " dan ".join(nama)
         isi = "".join(
-            f'<div class="blk"><div class="cap"><b>Figure {x["no"]}.</b>{html.escape(x["judul"])}</div>{x["svg"]}'
+            f'<div class="blk"><div class="cap"><b>Figure {x["no"]}.</b>{html.escape(x["judul"])}</div><h4>{html.escape(x.get("kepala") or "")}</h4>{gambar.kotak(x["no"] - 1)}'
             f'<div class="src">{html.escape(x["sumber"])}</div>' + "".join(f"<p>{R._md(t)}</p>" for t in x["teks"])
             + "</div>" for x in dua)
-        out.append(f'<div class="page">{_chrome(n + len(out), img)}{_bar(judul)}<div class="abs flow" '
+        out.append(f'<div class="page">{_chrome(n + len(out), img)}{_bar(judul)}<div class="abs flow gfk" '
                    f'style="font-size:9pt">{isi}</div></div>')
     return out
 
 
+def page_cerita(nar, company, kode, img, n) -> str:
+    """Satu halaman alur cerita dari Duet: empat blok, masing-masing dengan satu angka kunci."""
+    from bot3_narrator import duet
+    res = nar.get("res") or {}
+    blok = duet.blok_cerita(res)
+    if not blok:
+        return ""
+    c = res["cerita"]
+    isi = "".join(f'<div class="ck"><div class="n">{html.escape(b["angka"])}<span>{html.escape(b["keterangan"])}</span></div>'
+                  f'<div class="i"><h4>{html.escape(b["judul"])}</h4><p>{R._md(b["isi"])}</p></div></div>' for b in blok)
+    src = f'<div class="src">Sumber: {html.escape(str(c.get("sumber")))}, VSI Research.</div>' if c.get("sumber") else ""
+    return (f'<div class="page">{_chrome(n, img)}{_bar(f"Cerita di Balik Angka – {company} ({kode})")}'
+            f'<div class="abs flow crt"><h2>{html.escape(str(c.get("judul") or ""))}</h2>{isi}{src}</div></div>')
+
+
 def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
+    from bot3_narrator import gambar
     figs = nar.get("grafik") or []
     img = _imgs()
     kode = data["ticker"]
@@ -740,6 +761,8 @@ def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
         pages.append(p2)
     elif nar.get("split"):
         pages.append(page_cont(nar, company, kode, img, 2))
+    crt = page_cerita(nar, company, kode, img, len(pages) + 1) if figs else ""
+    pages += [crt] if crt else []
     pages += pages_grafik(figs, img, len(pages) + 1)
     src = f'<div class="src">Sumber: Laporan Keuangan Perusahaan ({kode}), VSI Research</div>'
     src_en = f'<div class="src">Source: Company Financial Statements ({kode}), VSI Research</div>'
@@ -799,7 +822,8 @@ def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
             pages.append(f'<div class="page">{_chrome(n, img)}{_bar(f"Financial Statements – {company} ({kode})")}'
                          f'<div class="abs flow">{c}</div></div>')
     return (f'<!doctype html><html lang="id"><head><meta charset="utf-8"><title>{kode} {P.cum_label}</title>'
-            f"<style>{css()}</style></head><body>{''.join(pages)}</body></html>")
+            f"<style>{css()}{gambar.css() if figs else ''}</style></head><body>{''.join(pages)}"
+            f"{gambar.skrip(figs) if figs else ''}</body></html>")
 
 
 # ------------------------------------------------------------------ render + QA tata letak (C21)
@@ -817,7 +841,7 @@ FIT_QA = """() => {
     let z = awal;
     while (e.scrollHeight > e.clientHeight + 1 && z - 0.1 >= batas - 1e-6) { z -= 0.1; isi.forEach(p => p.style.fontSize = z + 'pt'); }
   };
-  document.querySelectorAll('.blk').forEach(e => kecil(e, e.querySelectorAll('p'), 9, 7.8));
+  document.querySelectorAll('.blk').forEach(e => kecil(e, e.querySelectorAll('p'), 9.2, 8.2));
   document.querySelectorAll('.flow.r2').forEach(e => kecil(e, e.querySelectorAll('p,li'), 9, 8.0));
   let ts = 14;
   while (ih && ih.scrollWidth > ih.clientWidth + 1 && ts > 11) { ts -= 0.5; ih.style.fontSize = ts + 'pt'; }
@@ -831,7 +855,7 @@ FIT_QA = """() => {
     pg.querySelectorAll('td,th').forEach(e => {
       if (getComputedStyle(e).whiteSpace === 'nowrap' && e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'sel terpotong', teks: e.textContent.slice(0, 30)});
     });
-    pg.querySelectorAll('.bar,.cap').forEach(e => { if (e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'judul halaman/grafik terpotong', teks: e.textContent.slice(0, 40)}); });
+    pg.querySelectorAll('.bar,.cap,.blk h4').forEach(e => { if (e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'judul halaman/grafik terpotong', teks: e.textContent.slice(0, 40)}); });
   });
   return {fs, ts, fit, issues: res};
 }"""
@@ -848,9 +872,14 @@ def render(html_text: str, out: Path) -> dict:
         pg = b.new_page()
         pg.goto(tmp.resolve().as_uri())
         pg.wait_for_timeout(300)
+        isu = []
+        if 'id="grafik"' in html_text:                    # grafik digambar mesin.js sebelum tata letak diperiksa
+            pg.wait_for_function("window.GRAFIK !== undefined", timeout=60000)
+            isu = pg.evaluate("window.GRAFIK")
         qa = pg.evaluate(FIT_QA % {"min_fs": S("min_body_pt", 8.2)})
         pg.pdf(path=str(body_pdf), width=f"{PW}mm", height=f"{PH}mm", print_background=True, prefer_css_page_size=True)
         b.close()
+    qa["issues"] = qa.get("issues", []) + [{"hal": "grafik", "jenis": "gambar", "teks": x} for x in isu]
     w = PdfWriter()
     for page in PdfReader(str(body_pdf)).pages:
         w.add_page(page)
@@ -874,7 +903,7 @@ def layout(st, data, P, table, info, nar, logo, fs, cap, pdf):
             k = qa["fit"] if not nar.get("split") else min(nar["split"] - 1, qa["fit"])
             nar["split"] = max(1, k)
             continue
-        over = [x for x in qa.get("issues", []) if x.get("jenis") == "melebihi" and x.get("hal", 0) > 1]
+        over = [x for x in qa.get("issues", []) if x.get("jenis") == "melebihi" and x["hal"] > 1]
         if not over:
             break
         cap -= 4
@@ -954,14 +983,16 @@ def grafik(st, data, P, nar) -> list[dict]:
     """Grafik laporan; teksnya dari Claude Duet bila ada dan lolos pemeriksaan, selain itu dari angka grafik."""
     if not S("grafik", False):
         return []
-    from bot3_narrator import figur
+    from bot3_narrator import duet, figur
     figs = figur.susun(st, data, P)
     tulis = (nar.get("res") or {}).get("grafik") or {}
     for x in figs:
-        t = tulis.get(x["id"])
-        t = [t] if isinstance(t, str) else t
-        if t:
-            x["teks"] = [str(y) for y in t if str(y).strip()][:3]
+        t = duet.isi_grafik(tulis.get(x["id"]))
+        if t["paragraf"]:
+            x["teks"] = t["paragraf"]
+            x["kepala"] = t["judul"] or x["kepala"]
+            if t["sumber"]:
+                x["sumber"] = x["sumber"].replace(", VSI Research.", f"; {t['sumber']}, VSI Research.", 1)
     return figs
 
 

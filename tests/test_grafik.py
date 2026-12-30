@@ -133,6 +133,15 @@ def test_harga_terbaru():
     assert (i["price"], i["price_date"]) == (214.0, "2026-12-29")
 
 
+def test_logo_hitam():
+    from PIL import Image
+
+    from bot3_narrator.report_v2 import _logo_hitam
+    for i, (warna, hasil) in enumerate((((0, 0, 0, 255), True), ((255, 255, 255, 255), False), ((0, 0, 0, 0), False))):
+        Image.new("RGBA", (40, 20), warna).save(TMP / f"l{i}.png")
+        assert _logo_hitam(TMP / f"l{i}.png") is hasil
+
+
 def test_excel():
     from openpyxl import Workbook, load_workbook
 

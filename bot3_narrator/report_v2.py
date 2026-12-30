@@ -935,6 +935,15 @@ def _log_issues(st, kode, P, issues):
         log.info("Pelacak tidak diperbarui: %s", e)
 
 
+def _logo_hitam(path) -> bool:
+    """Logo yang latar transparannya tersimpan sebagai hitam (keempat sudut hitam pekat)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGBA")
+    w, h = im.size
+    return all(a > 200 and max(r, g, b) < 16 for r, g, b, a in
+               (im.getpixel(p) for p in ((1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2))))
+
+
 def file_base(kode, P, title):
     t = re.sub(r"[^\w .-]", "", title or "", flags=re.UNICODE)
     t = re.sub(r"\s+", " ", t).strip()[:80] or "Laporan Lengkap"
@@ -973,6 +982,9 @@ def build(st, data, P, table, fmt: str = "pdf", narasi: dict | None = None) -> t
         try:
             logo = cfg.WORK_DIR / f"logo_{kode}.png"
             st.download(info["logo_id"], logo)
+            if _logo_hitam(logo):
+                issues.append("Logo berlatar hitam: halaman 1 memakai kode saham sampai berkas logonya diganti")
+                logo = None
         except Exception as e:
             log.info("%s: logo tidak terunduh: %s", kode, e)
             logo = None

@@ -12,9 +12,13 @@ on:
         description: "Periode, mis. 3Q26 (kosong = terbaru)"
         required: false
         default: ""
+      laporan:
+        description: "Laporan lengkap (PDF + Excel bergrafik) ke Drive _Sistem/Pratinjau Laporan"
+        type: boolean
+        default: false
 
 concurrency:
-  group: idx-financial-bot
+  group: ${{ inputs.laporan && 'pratinjau-laporan' || 'idx-financial-bot' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,6 +32,7 @@ jobs:
       GOOGLE_TOKEN: ${{ secrets.GOOGLE_TOKEN }}
       BRIDGE_URL: ${{ secrets.BRIDGE_URL }}
       BRIDGE_KEY: ${{ secrets.BRIDGE_KEY }}
+      MARKET_FOLDER_ID: ${{ secrets.MARKET_FOLDER_ID }}
       DISCORD_WEBHOOK_URL: ""
       PYTHONUNBUFFERED: "1"
     steps:
@@ -37,8 +42,18 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python main.py pratinjau --tickers "${{ inputs.tickers }}" --periods "${{ inputs.periods }}"
+      - name: Laporan lengkap ke Drive
+        if: inputs.laporan
+        env:
+          TICKERS: ${{ inputs.tickers }}
+          PERIODS: ${{ inputs.periods }}
+        run: |
+          playwright install --with-deps chromium
+          python main.py pratinjau-laporan --tickers "$TICKERS" --periods "$PERIODS"
+      - if: ${{ !inputs.laporan }}
+        run: python main.py pratinjau --tickers "${{ inputs.tickers }}" --periods "${{ inputs.periods }}"
       - name: Simpan ke branch pratinjau
+        if: ${{ !inputs.laporan }}
         run: |
           git config user.name "idx-bot"; git config user.email "idx-bot@users.noreply.github.com"
           mv pratinjau /tmp/pratinjau

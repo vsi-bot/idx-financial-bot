@@ -239,7 +239,15 @@ spreadsheet:                   # spreadsheet per rilis (v8): rumus hidup, Google
   publish: true
   folder: "Publik"
 
+indikator:                     # data makro & industri untuk grafik laporan (hanya dibaca)
+  sheet_industri: "Database Industri"                           # jalur dari folder utama Drive
+  sheet_ekonomi: "Robot/Result Bot/Economic Outlook Data"
+  segarkan_jam: 12
+  maks_umur_hari: 150          # indikator yang datanya lebih lama dari ini tidak ditampilkan
+  maks_per_bagian: 4           # paling banyak 4 grafik makro dan 4 grafik industri
+
 report:
+  grafik: true                 # halaman grafik makro, industri, dan keuangan (false = tata letak tanpa grafik)
   # Laporan lengkap /pdf: "v1" = format lama; "v2" = redesign C1-C24 (isi Indonesia + judul Inggris, Company Profile,
   # Performance Summary dengan rincian otomatis, Financial Statements berlabel Inggris, nama file berjudul).
   # /pptx selalu memakai v2. Ganti ke v2 setelah contoh disetujui.

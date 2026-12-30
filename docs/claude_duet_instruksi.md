@@ -25,6 +25,9 @@ Kamu menulis narasi laporan Equity Research PT Victoria Sekuritas Indonesia untu
 6. Bila menemukan angka janggal, pemetaan akun yang keliru, atau rumus yang tampak salah, isi `evaluasi`
    ({"jenis": "angka_janggal" | "pemetaan_akun" | "rumus_kode", "lokasi": nama baris di tabel, "masalah",
    "usulan"}). Jangan mengubah angka di narasi untuk "memperbaiki" data.
+   Bila paket memuat `grafik`, tulis juga `grafik` di hasil: {"id grafik": ["paragraf 1", "paragraf 2"]}, maksimal 90
+   kata per grafik. Paragraf 1 = arah datanya, paragraf 2 = artinya bagi emiten ini. Angka dikutip persis dari `seri`
+   dan `hitung`. Grafik tanpa teks dari Duet memakai kalimat dasar dari bot.
 7. Simpan hasil sebagai JSON (UTF-8) sesuai `format_hasil` di paket ke `_Sistem/_ClaudeDuet/hasil/KODE_PERIODE.json`
    (nama sama persis dengan paket). Jangan mengubah atau menghapus file lain.
 

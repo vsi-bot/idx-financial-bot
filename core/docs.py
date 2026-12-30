@@ -519,8 +519,8 @@ def duet_sync(st, q: dict) -> None:
         from core import duet_ekstrak
         if not duet_ekstrak.settings()["enabled"]:
             return
-        for tk in duet_ekstrak.sync(st, q, priority_order(st, q)):
-            rebuild_index(st, tk)
+        duet_ekstrak.sync(st, q, priority_order(st, q))
+        lengkapi_indeks(st, q)
         save_queue(st, q)
     except Exception as e:
         log.warning("Jalur Claude Duet (ekstrak) dilewati: %s", e)
@@ -750,9 +750,30 @@ def reverify(st, q: dict) -> None:
         rebuild_index(st, tk)
 
 
-def rebuild_index(st, tk: str) -> None:
-    """Gabungkan semua *.facts.json emiten -> _indeks.json (hanya fakta terverifikasi, terbaru dulu)."""
-    folder = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}")
+def lengkapi_indeks(st, q: dict, maks: int = 12) -> list[str]:
+    """Buat ulang _indeks.json emiten yang daftar dokumen selesainya berubah sejak indeks terakhir dibuat. Sidiknya
+    disimpan di antrean, jadi indeks yang belum sempat dibuat (job terhenti) dilanjutkan pada putaran berikutnya."""
+    import hashlib
+    sidik: dict = {}
+    for fid, d in sorted(q["docs"].items()):
+        if d.get("status") == "selesai" and d.get("facts"):
+            sidik.setdefault(d["ticker"], hashlib.md5()).update(f"{fid}|{d.get('done')}|{d.get('vver')}".encode())
+    sudah = dict(q.get("indeks") or {})
+    tunggu = [tk for tk, h in sorted(sidik.items()) if sudah.get(tk) != h.hexdigest()]
+    for tk in tunggu[:maks]:
+        try:
+            rebuild_index(st, tk)
+            sudah[tk] = sidik[tk].hexdigest()
+        except Exception as e:
+            log.warning("%s: indeks fakta belum dibuat: %s", tk, e)
+    if tunggu:
+        log.info("Indeks fakta: %d emiten diperbarui, %d menunggu putaran berikutnya.", len(tunggu[:maks]),
+                 max(0, len(tunggu) - maks))
+        q["indeks"] = sudah
+    return tunggu[:maks]
+
+
+def _kumpul_fakta(st, folder: str) -> list[dict]:
     rows = []
     for f in st.list(folder):
         if not f["name"].endswith(".facts.json"):
@@ -768,19 +789,37 @@ def rebuild_index(st, tk: str) -> None:
                              "prio": prio, "file": doc.get("file")})
     rows.sort(key=lambda r: r["date"], reverse=True)          # terbaru dulu, lalu dokumen perusahaan terbaru
     rows.sort(key=lambda r: r["prio"])
+    return rows
+
+
+def rebuild_index(st, tk: str) -> None:
+    """Gabungkan semua *.facts.json emiten -> _indeks.json (hanya fakta terverifikasi, terbaru dulu)."""
+    rows = _kumpul_fakta(st, st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}"))
     st.write_json(f"{F['emiten']}/{tk}/{SUPPORT_DIR}", INDEX, {"updated": date.today().isoformat(), "facts": rows})
 
 
-def load_facts(st, tk: str, period) -> list[dict]:
-    """Fakta terverifikasi yang relevan untuk periode narasi (tahun yang sama, atau bersifat ke depan)."""
+PROFIL = {"bisnis", "operasional"}
+
+
+def load_facts(st, tk: str, period, segar: bool = False, profil: bool = False) -> list[dict]:
+    """Fakta terverifikasi yang relevan untuk periode narasi (tahun yang sama, atau bersifat ke depan).
+    segar  = baca langsung dari *.facts.json (tanpa indeks, tanpa menulis apa pun).
+    profil = tambahkan fakta bisnis/operasional tahun buku sebelumnya (bahan Company Profile)."""
     try:
-        idx = st.read_json(f"{F['emiten']}/{tk}/{SUPPORT_DIR}", INDEX, default=None) or {}
+        if segar:
+            fid = st.folder(f"{F['emiten']}/{tk}/{SUPPORT_DIR}", create=False)
+            idx = {"facts": _kumpul_fakta(st, fid) if fid else []}
+        else:
+            idx = st.read_json(f"{F['emiten']}/{tk}/{SUPPORT_DIR}", INDEX, default=None) or {}
     except Exception:
         return []
     y4, y2 = str(period.year), str(period.year)[2:]
-    out = []
+    lalu = re.compile(rf"{period.year - 1}|\b(?:FY|12M){period.year - 1 - 2000:02d}\b")
+    out, tambahan = [], []
     for r in idx.get("facts", []):
         per = r.get("period") or ""
-        if y4 in per or re.search(rf"\b\dQ{y2}\b|\b\dM{y2}\b|\bFY{y2}\b", per) or r["topic"] in FORWARD:
+        if y4 in per or re.search(rf"\b\d+[QMH]{y2}\b|\b(?:FY|H[12] ?){y2}\b", per) or r["topic"] in FORWARD:
             out.append(r)
-    return out
+        elif profil and r["topic"] in PROFIL and lalu.search(per):
+            tambahan.append(r)
+    return out + tambahan[:12]

@@ -75,9 +75,10 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
     return write_package(st, prepare(st, data, P, table, paras, title))
 
 
-def prepare(st, data: dict, P, table: dict, paras: list, title: str) -> dict:
+def prepare(st, data: dict, P, table: dict, paras: list, title: str, segar: bool = False) -> dict:
+    """Paket bahan tanpa menulis apa pun. segar = fakta dibaca langsung dari berkasnya, bukan dari indeks."""
     from core import docs, market, stockdata
-    facts = docs.load_facts(st, data["ticker"], P) or []
+    facts = docs.load_facts(st, data["ticker"], P, segar=segar, profil=True) or []
     try:
         info = stockdata.info(data, stockdata.load(st), market.load_cache(st))
     except Exception as e:

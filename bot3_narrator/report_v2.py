@@ -624,7 +624,11 @@ def page1(data, P, info, nar, img, logo_path):
     srows = R.stock_rows(info, "id", cur)
     if srows:
         side += f'<table><tr><th colspan="2">Stock Information</th></tr>{kv(srows)}</table>'
-    hold = [(html.escape(R.nice_name(n)), num(p, 2) + "%") for n, p in info.get("holders") or []]
+    pemegang, maks = list(info.get("holders") or []), int(S("max_holders", 10))
+    if len(pemegang) > maks + 1:                       # daftar panjang diringkas supaya kolom kiri muat
+        pemegang = pemegang[:maks] + [[f"{len(pemegang) - maks} pemegang saham lainnya", sum(p for _, p in
+                                                                                            pemegang[maks:])]]
+    hold = [(html.escape(n if n[0].isdigit() else R.nice_name(n)), num(p, 2) + "%") for n, p in pemegang]
     if hold and info.get("public") is not None:
         hold.append((t["public"], num(info["public"], 2) + "%"))
     if hold:

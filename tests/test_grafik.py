@@ -106,6 +106,33 @@ def test_pemeriksa_teks():
     assert len(err) == 1                                      # nilai sebenarnya Rp30,0 miliar
 
 
+def test_fakta_dan_indeks():
+    """Periode 1H26 ikut terbaca; indeks yang belum sempat dibuat dilanjutkan; profil memakai tahun buku lalu."""
+    from core import docs
+    from core.storage import get_storage
+    st = get_storage()
+    d = f"Emiten/UJIB/{docs.SUPPORT_DIR}"
+    st.folder(d)
+    st.write_json(d, "a.facts.json", {"file": "a.pdf", "tanggal": "2026-09-10", "fakta": [
+        {"topik": t, "kalimat": k, "periode": p, "sumber": "Paparan", "terverifikasi": True} for t, k, p in (
+            ("operasional", "cadangan 312 ribu ton", "1H26"), ("operasional", "pangsa pasar 69,89%", "FY25"),
+            ("pendapatan", "pendapatan 2025", "FY25"), ("target", "target 2027", "2027"))]})
+    q = {"docs": {"x": {"ticker": "UJIB", "status": "selesai", "facts": 4, "done": "1"}}}
+    assert docs.load_facts(st, "UJIB", P) == [] and len(docs.load_facts(st, "UJIB", P, segar=True)) == 2
+    assert docs.lengkapi_indeks(st, q) == ["UJIB"] and docs.lengkapi_indeks(st, q) == []
+    assert [x["period"] for x in docs.load_facts(st, "UJIB", P)] == ["1H26", "2027"]
+    assert [x["period"] for x in docs.load_facts(st, "UJIB", P, profil=True)] == ["1H26", "2027", "FY25"]
+    q["docs"]["x"]["done"] = "2"                              # dokumen diekstrak ulang: indeks dibuat lagi
+    assert docs.lengkapi_indeks(st, q) == ["UJIB"]
+
+
+def test_harga_terbaru():
+    from core import stockdata
+    c = {**stockdata._empty(), "px": {"UJIA": {"2026-12-16": [238.0, 100.0, 1.0]}}}
+    i = stockdata.info(data_uji(), c, {"px": {"UJIA": {"2026-12-16": [230.0, 100.0], "2026-12-29": [214.0, 100.0]}}})
+    assert (i["price"], i["price_date"]) == (214.0, "2026-12-29")
+
+
 def test_excel():
     from openpyxl import Workbook, load_workbook
 

@@ -259,11 +259,13 @@ def info(store: dict, cache: dict, market_cache: dict | None = None) -> dict:
     from core import market
     code = store["ticker"].upper()
     out = {"kode": code}
-    px = cache["px"].get(code) or {}
-    if not px and market_cache:
-        px = {d: [v[0], v[1], None] for d, v in ((market_cache.get("px") or {}).get(code) or {}).items()}
+    px = dict(cache["px"].get(code) or {})
+    for d, v in (((market_cache or {}).get("px") or {}).get(code) or {}).items():
+        if d not in px and v and v[0]:                 # hari yang belum ada di collector (mis. harga terbaru)
+            px[d] = [v[0], v[1], None]
     if not px:
         return out
+    cache = {**cache, "px": {**cache["px"], code: px}}
     day = max(px)
     close = px[day][0]
     out.update(price=close, price_date=day)

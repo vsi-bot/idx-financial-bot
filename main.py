@@ -282,7 +282,7 @@ def cmd_pratinjau_laporan(args):
             logging.info("%s: data pasar tidak terpasang: %s", tk, e)
         try:
             table = metrics.build(data, P)
-            pkg = duet.prepare(st, data, P, table, [], "")
+            pkg = duet.prepare(st, data, P, table, [], "", segar=True)
             res = None
             for d in ("pratinjau", "hasil"):
                 fid = st.folder(f"{duet.DIR}/{d}", create=False)

@@ -252,6 +252,7 @@ report:
   # Performance Summary dengan rincian otomatis, Financial Statements berlabel Inggris, nama file berjudul).
   # /pptx selalu memakai v2. Ganti ke v2 setelah contoh disetujui.
   layout: v2
+  max_holders: 10              # pemegang saham di halaman 1; sisanya digabung satu baris
   drill_share: 0.05          # pos dirinci bila porsinya >= 5% pos induk ...
   drill_move: 0.20           # ... dan bergerak >= 20% (YoY/QoQ atau YtD/QoQ)
   key_share: 0.15            # pos neraca dengan porsi >= 15% kelompoknya selalu ditampilkan

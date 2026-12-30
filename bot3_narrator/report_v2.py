@@ -1,10 +1,12 @@
 """Laporan lengkap versi 2 (redesign C1-C24): PDF, PPTX (halaman PDF yang sama) dan nama file berjudul.
 
 Halaman 1   : kop, Stock Information + Shareholders (kiri), judul Inggris 5-7 kata, narasi analis (Bahasa Indonesia).
-Halaman 2   : Company Profile & Corporate Update (profil, kejadian material, manajemen & prospek) dari Claude Duet.
-Halaman 3   : Performance Summary: laba rugi terkurasi + rincian otomatis pos yang bergerak tajam, rasio utama (bps).
-Halaman 4   : Performance Summary (lanjutan): neraca ringkas dengan rincian otomatis (YtD & QoQ).
-Halaman 5+  : Financial Statements: Balance Sheet, Income Statement, Cash Flow Statement dengan akun berbahasa Inggris
+Halaman 2   : Company Profile & Corporate Update: entitas anak atau komposisi pendapatan (kiri); profil, prospek,
+              kejadian material dari Claude Duet (kanan).
+Halaman 3+  : Tinjauan Makro Ekonomi, Tinjauan Industri, Analisis Keuangan: dua grafik per halaman (figur.py).
+Berikutnya  : Performance Summary: laba rugi terkurasi + rincian otomatis pos yang bergerak tajam, rasio utama (bps).
+              Performance Summary (lanjutan): neraca ringkas dengan rincian otomatis (YtD & QoQ).
+Berikutnya  : Financial Statements: Balance Sheet, Income Statement, Cash Flow Statement dengan akun berbahasa Inggris
               (label resmi Excel IDX), gaya sama dengan ringkasan; pos yang direklasifikasi diberi tanda †.
 Terakhir    : disclaimer OMED, utuh.
 
@@ -467,6 +469,14 @@ def fs_heads(kind, P, q_ok, unit="Rp Billion"):
 
 
 # ------------------------------------------------------------------ narasi
+def _nar(res: dict) -> dict:
+    from bot3_narrator import duet
+    part = res.get("id") or {}
+    return {"title": duet.headline(res) or (part.get("judul") or ""),
+            "secs": [(p.get("judul", ""), R._md(p.get("isi", ""))) for p in part.get("poin") or []],
+            "notes": list(part.get("catatan_kaki") or []), "res": res}
+
+
 def get_narrative(st, data, P, table, issues):
     """Narasi Duet (versi 2 atau 1). Ditolak -> dikembalikan ke Duet dengan evaluasi (C23)."""
     from bot3_narrator import duet
@@ -482,10 +492,7 @@ def get_narrative(st, data, P, table, issues):
         log.info("%s: paket Duet tidak terbaca: %s", kode, e)
     res, why = duet.read_result(st, kode, P, pkg)
     if res:
-        part = res.get("id") or {}
-        return {"title": duet.headline(res) or (part.get("judul") or ""),
-                "secs": [(p.get("judul", ""), R._md(p.get("isi", ""))) for p in part.get("poin") or []],
-                "notes": list(part.get("catatan_kaki") or []), "res": res}
+        return _nar(res)
     if why and why not in ("belum ada narasi Duet", "folder hasil belum ada"):
         issues.append(f"Narasi Duet ditolak: {why}"[:300])
         try:
@@ -559,6 +566,15 @@ table.t td.neg{{color:{NEG}}}
 table.t .gap{{width:4mm;padding:0;border:none}}
 table.t tr.grp td{{font-weight:700;padding-top:1.6mm;border-bottom:.5pt solid #7F7F7F;text-align:left}}
 .src{{text-align:right;font-size:8pt;font-style:italic;margin:0 0 1mm}}
+.l2{{left:{ML}mm;top:50mm;width:62mm}}
+.flow.r2{{left:76mm;width:{PW - ML - 76}mm;height:204mm}}
+.fn2{{left:{ML}mm;top:256mm;width:{CW}mm;height:11mm;overflow:hidden;font-size:6.5pt;color:#404040;line-height:1.35;columns:2;column-gap:7mm}}
+.blk{{height:105.5mm;overflow:hidden}}
+.cap{{border-top:.75pt solid #000;border-bottom:.75pt solid #000;font-size:9pt;line-height:5.4mm;padding:0 1mm;margin-bottom:1.5mm;white-space:nowrap}}
+.cap b{{display:inline-block;width:17mm}}
+.blk svg{{width:112mm;height:52mm;display:block;margin:0 auto;font-family:SL}}
+.flow .blk .src{{text-align:center;font-size:7pt;margin:.6mm 0 1.6mm}}
+.flow .blk p{{font-size:1em;margin:0 0 1.3mm}}
 .note{{font-size:6.5pt;color:#404040;line-height:1.35;margin:0 0 4mm}}
 .fn{{font-size:6.5pt;color:#404040;line-height:1.35;margin-top:2mm}}
 """
@@ -608,7 +624,11 @@ def page1(data, P, info, nar, img, logo_path):
     srows = R.stock_rows(info, "id", cur)
     if srows:
         side += f'<table><tr><th colspan="2">Stock Information</th></tr>{kv(srows)}</table>'
-    hold = [(html.escape(R.nice_name(n)), num(p, 2) + "%") for n, p in info.get("holders") or []]
+    pemegang, maks = list(info.get("holders") or []), int(S("max_holders", 10))
+    if len(pemegang) > maks + 1:                       # daftar panjang diringkas supaya kolom kiri muat
+        pemegang = pemegang[:maks] + [[f"{len(pemegang) - maks} pemegang saham lainnya", sum(p for _, p in
+                                                                                            pemegang[maks:])]]
+    hold = [(html.escape(n if n[0].isdigit() else R.nice_name(n)), num(p, 2) + "%") for n, p in pemegang]
     if hold and info.get("public") is not None:
         hold.append((t["public"], num(info["public"], 2) + "%"))
     if hold:
@@ -640,7 +660,30 @@ def page1(data, P, info, nar, img, logo_path):
             'research@victoria-sekuritas.co.id<br>+62-21 3000 8898</div></div>'), company
 
 
-def page2(nar, company, kode, img, n):
+def _kiri2(data, P, table):
+    """Kolom kiri halaman 2: entitas anak (config/entitas_anak.yaml) atau komposisi pendapatan dari laporan."""
+    import yaml
+    f = cfg.CONFIG_DIR / "entitas_anak.yaml"
+    e = ((yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.exists() else {}).get(data["ticker"])
+    if e:
+        judul, kol = "Entitas Anak", "Kepemilikan"
+        rows = [(html.escape(a), num(b, 2) + "%") for a, b in e["daftar"].items()]
+        per = f"per {R.fdate(str(e['per']), 'id')}. Sumber: Laporan Keuangan Perusahaan."
+        fn = f"{html.escape(e['catatan'])} {per}" if e.get("catatan") else per[:1].upper() + per[1:]
+    else:
+        judul, kol = "Komposisi Pendapatan", P.cum_label
+        rev = ((table["m"].get("revenue") or {}).get("vals") or [None, None])[1]
+        seg = [(r["label"], r["vals"][1]) for r in table["rows"] if str(r.get("key", "")).startswith("rev_seg::grp_")]
+        seg = sorted([x for x in seg if x[1]], key=lambda x: -x[1])
+        if len(seg) < 2 or not rev or abs(sum(v for _, v in seg) / rev - 1) > 0.02:
+            return ""
+        rows = [(html.escape(a), num(v / rev * 100, 1) + "%") for a, v in seg[:8]]
+        fn = f"Porsi terhadap pendapatan {P.cum_label}. Sumber: Laporan Keuangan Perusahaan."
+    return (f'<table><tr><th>{judul}</th><th style="text-align:right">{kol}</th></tr>'
+            + "".join(f"<tr><td>{x}</td><td>{y}</td></tr>" for x, y in rows) + f'</table><div class="sfn">{fn}</div>')
+
+
+def page2(nar, company, kode, img, n, kiri=""):
     res = nar.get("res") or {}
     if not res.get("profil") and not res.get("prospek") and not res.get("kejadian"):
         return ""
@@ -653,36 +696,51 @@ def page2(nar, company, kode, img, n):
             body += '<div class="fnm">' + "<br>".join(html.escape(x) for x in nar["notes"]) + "</div>"
         body += "</div>"
     if res.get("profil"):
-        body += f"<h3>Company Profile</h3><p>{R._md(res['profil'])}</p>"
-    if k.get("positif") or k.get("perhatian") or k.get("permasalahan"):
-        body += "<h3>Kejadian Material</h3>"
-        if k.get("positif") or k.get("perhatian"):
-            body += ('<div class="cols2">' +
-                     (f'<div><div class="lbl pos">Positif</div>{ul(k.get("positif") or [])}</div>' if k.get("positif")
-                      else "<div></div>") +
-                     (f'<div><div class="lbl neg">Perlu dicermati</div>{ul(k.get("perhatian") or [])}</div>'
-                      if k.get("perhatian") else "<div></div>") + "</div>")
-        if k.get("permasalahan"):
-            body += f'<div class="lbl">Permasalahan</div>{ul(k["permasalahan"])}'
+        body += "<h3>Company Profile</h3>" + "".join(f"<p>{R._md(x)}</p>" for x in str(res["profil"]).split("\n") if
+                                                     x.strip())
     if res.get("prospek"):
         body += f"<h3>Manajemen &amp; Prospek</h3>{ul(res['prospek'])}"
+    if k.get("positif"):
+        body += f"<h3>Kejadian Material – Positif</h3>{ul(k['positif'])}"
+    if k.get("perhatian") or k.get("permasalahan"):
+        body += f"<h3>Kejadian Material – Negatif</h3>{ul((k.get('perhatian') or []) + (k.get('permasalahan') or []))}"
     fn = list(res.get("catatan_kaki_hal2") or [])
-    if fn:
-        body += '<div class="fn">' + "<br>".join(html.escape(x) for x in fn) + "</div>"
+    fn = '<div class="abs fn2">' + "".join(f"<div>{html.escape(x)}</div>" for x in fn) + "</div>" if fn else ""
+    kelas = "abs flow r2" if kiri else "abs flow"
     return (f'<div class="page">{_chrome(n, img)}{_bar(f"Company Profile & Corporate Update – {company} ({kode})")}'
-            f'<div class="abs flow">{body}</div></div>')
+            + (f'<div class="abs side l2">{kiri}</div>' if kiri else "") + f'<div class="{kelas}">{body}</div>{fn}</div>')
+
+
+def pages_grafik(figs, img, n) -> list[str]:
+    """Dua grafik per halaman; bagian berikutnya menyambung di halaman yang sama bila jumlahnya ganjil."""
+    from bot3_narrator.figur import BAGIAN
+    out = []
+    for i in range(0, len(figs), 2):
+        dua = figs[i:i + 2]
+        nama = list(dict.fromkeys(BAGIAN[x["bagian"]] for x in dua))
+        judul = "Tinjauan Makro Ekonomi dan Industri" if nama == [BAGIAN["makro"], BAGIAN["industri"]] else \
+            " dan ".join(nama)
+        isi = "".join(
+            f'<div class="blk"><div class="cap"><b>Figure {x["no"]}.</b>{html.escape(x["judul"])}</div>{x["svg"]}'
+            f'<div class="src">{html.escape(x["sumber"])}</div>' + "".join(f"<p>{R._md(t)}</p>" for t in x["teks"])
+            + "</div>" for x in dua)
+        out.append(f'<div class="page">{_chrome(n + len(out), img)}{_bar(judul)}<div class="abs flow" '
+                   f'style="font-size:9pt">{isi}</div></div>')
+    return out
 
 
 def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
+    figs = nar.get("grafik") or []
     img = _imgs()
     kode = data["ticker"]
     p1, company = page1(data, P, info, nar, img, logo_path)
     pages = [p1]
-    p2 = page2(nar, company, kode, img, 2)
+    p2 = page2(nar, company, kode, img, 2, _kiri2(data, P, table) if S("grafik", False) else "")
     if p2:
         pages.append(p2)
     elif nar.get("split"):
         pages.append(page_cont(nar, company, kode, img, 2))
+    pages += pages_grafik(figs, img, len(pages) + 1)
     src = f'<div class="src">Sumber: Laporan Keuangan Perusahaan ({kode}), VSI Research</div>'
     src_en = f'<div class="src">Source: Company Financial Statements ({kode}), VSI Research</div>'
     is_html, is_notes, heads = perf_is(table, data, P, issues)
@@ -755,10 +813,16 @@ FIT_QA = """() => {
     const lim = b.getBoundingClientRect().bottom - 2; fit = 0;
     b.querySelectorAll('.sec').forEach(s => { if (s.getBoundingClientRect().bottom <= lim) fit++; });
   }
+  const kecil = (e, isi, awal, batas) => {         // teks panjang dikecilkan sedikit supaya muat di kotaknya
+    let z = awal;
+    while (e.scrollHeight > e.clientHeight + 1 && z - 0.1 >= batas - 1e-6) { z -= 0.1; isi.forEach(p => p.style.fontSize = z + 'pt'); }
+  };
+  document.querySelectorAll('.blk').forEach(e => kecil(e, e.querySelectorAll('p'), 9, 7.8));
+  document.querySelectorAll('.flow.r2').forEach(e => kecil(e, e.querySelectorAll('p,li'), 9, 8.0));
   let ts = 14;
   while (ih && ih.scrollWidth > ih.clientWidth + 1 && ts > 11) { ts -= 0.5; ih.style.fontSize = ts + 'pt'; }
   document.querySelectorAll('.page').forEach((pg, i) => {
-    pg.querySelectorAll('.flow,.body').forEach(f => {
+    pg.querySelectorAll('.flow,.body,.blk').forEach(f => {
       if (f.scrollHeight > f.clientHeight + 1) res.push({hal: i + 1, jenis: 'melebihi', mm: Math.round((f.scrollHeight - f.clientHeight) / mm)});
     });
     const s = pg.querySelector('#side'), r = pg.querySelector('#ra');
@@ -767,7 +831,7 @@ FIT_QA = """() => {
     pg.querySelectorAll('td,th').forEach(e => {
       if (getComputedStyle(e).whiteSpace === 'nowrap' && e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'sel terpotong', teks: e.textContent.slice(0, 30)});
     });
-    pg.querySelectorAll('.bar').forEach(e => { if (e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'judul halaman terpotong'}); });
+    pg.querySelectorAll('.bar,.cap').forEach(e => { if (e.scrollWidth > e.clientWidth + 1) res.push({hal: i + 1, jenis: 'judul halaman/grafik terpotong', teks: e.textContent.slice(0, 40)}); });
   });
   return {fs, ts, fit, issues: res};
 }"""
@@ -871,14 +935,39 @@ def _log_issues(st, kode, P, issues):
         log.info("Pelacak tidak diperbarui: %s", e)
 
 
+def _logo_hitam(path) -> bool:
+    """Logo yang latar transparannya tersimpan sebagai hitam (keempat sudut hitam pekat)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGBA")
+    w, h = im.size
+    return all(a > 200 and max(r, g, b) < 16 for r, g, b, a in
+               (im.getpixel(p) for p in ((1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2))))
+
+
 def file_base(kode, P, title):
     t = re.sub(r"[^\w .-]", "", title or "", flags=re.UNICODE)
     t = re.sub(r"\s+", " ", t).strip()[:80] or "Laporan Lengkap"
     return f"{kode}_{P.cum_label}_{t}"
 
 
+def grafik(st, data, P, nar) -> list[dict]:
+    """Grafik laporan; teksnya dari Claude Duet bila ada dan lolos pemeriksaan, selain itu dari angka grafik."""
+    if not S("grafik", False):
+        return []
+    from bot3_narrator import figur
+    figs = figur.susun(st, data, P)
+    tulis = (nar.get("res") or {}).get("grafik") or {}
+    for x in figs:
+        t = tulis.get(x["id"])
+        t = [t] if isinstance(t, str) else t
+        if t:
+            x["teks"] = [str(y) for y in t if str(y).strip()][:3]
+    return figs
+
+
 # ------------------------------------------------------------------ titik masuk
-def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
+def build(st, data, P, table, fmt: str = "pdf", narasi: dict | None = None) -> tuple[Path, str]:
+    """narasi = hasil Duet yang sudah diperiksa (pratinjau): antrean Duet dan Pelacak Masalah tidak disentuh."""
     from bot3_narrator import duet
     from core import market, stockdata
     kode = data["ticker"]
@@ -893,6 +982,9 @@ def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
         try:
             logo = cfg.WORK_DIR / f"logo_{kode}.png"
             st.download(info["logo_id"], logo)
+            if _logo_hitam(logo):
+                issues.append("Logo berlatar hitam: halaman 1 memakai kode saham sampai berkas logonya diganti")
+                logo = None
         except Exception as e:
             log.info("%s: logo tidak terunduh: %s", kode, e)
             logo = None
@@ -900,7 +992,7 @@ def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
         apply_company_nim(st, data, P, table)
     except Exception as e:
         log.info("%s: NIM emiten tidak dipakai: %s", kode, e)
-    nar = get_narrative(st, data, P, table, issues)
+    nar = _nar(narasi) if narasi else get_narrative(st, data, P, table, issues)
     if nar is None:
         try:
             from bot3_narrator import narrative as nar_mod
@@ -913,6 +1005,7 @@ def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
         _log_issues(st, kode, P, issues)
         raise ValueError(f"laporan lengkap {kode} {P.label} masih disusun. Silakan minta lagi nanti "
                          "(format Excel bisa diminta sekarang lewat /excel).")
+    nar["grafik"] = grafik(st, data, P, nar)
     try:
         fs = load_fs(st, data, P)
     except Exception as e:
@@ -928,7 +1021,10 @@ def build(st, data, P, table, fmt: str = "pdf") -> tuple[Path, str]:
     issues += page_issues
     issues += [f"Tata letak hal. {x['hal']}: {x['jenis']}" + (f" ({x.get('teks') or x.get('mm', '')})" if
                x.get("teks") or x.get("mm") else "") for x in qa.get("issues", [])]
-    _log_issues(st, kode, P, issues)
+    if narasi:
+        log.warning("%s %s: pratinjau, temuan: %s", kode, P.label, "; ".join(issues) or "tidak ada")
+    else:
+        _log_issues(st, kode, P, issues)
     if qa.get("issues") and S("qa", "warn") == "block":
         raise ValueError(f"laporan lengkap {kode} {P.label} sedang dirapikan tim. Silakan minta lagi nanti.")
     if fmt == "pptx":

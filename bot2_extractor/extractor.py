@@ -179,12 +179,24 @@ def run(ticker: str, force: bool = False) -> dict:
             except Exception as e:
                 log.exception("Tabel %s %s gagal dibuat: %s", ticker, pk, e)
         path = cfg.WORK_DIR / workbook_name(ticker)
-        excel_out.save_workbook(path, tables, data)
+        excel_out.save_workbook(path, tables, data, _grafik(st, data))
         st.upload(path, base, workbook_name(ticker))
         log.info("%s: workbook diperbarui (%d periode).", ticker, len(tables))
     store.save(data)
     data["_updated"] = updated
     return data
+
+
+def _grafik(st, data: dict) -> list[dict]:
+    """Grafik laporan periode terbaru untuk sheet "Grafik"; gagal = workbook tanpa sheet itu."""
+    if not (cfg.SETTINGS.get("report") or {}).get("grafik"):
+        return []
+    try:
+        from bot3_narrator import figur
+        return figur.susun(st, data, Period.parse_key(max(data["periods"], key=lambda k: Period.parse_key(k))))
+    except Exception as e:
+        log.warning("%s: sheet Grafik dilewati: %s", data["ticker"], e)
+        return []
 
 
 def _structure_keywords(pdf_path, year: int):

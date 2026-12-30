@@ -72,8 +72,13 @@ def top_by_mcap(st, n: int) -> set:
 
 def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
     """Siapkan paket bahan untuk Duet (dipanggil setelah rilis tabel). Gagal = dicatat, rilis tetap jalan."""
+    return write_package(st, prepare(st, data, P, table, paras, title))
+
+
+def prepare(st, data: dict, P, table: dict, paras: list, title: str, segar: bool = False) -> dict:
+    """Paket bahan tanpa menulis apa pun. segar = fakta dibaca langsung dari berkasnya, bukan dari indeks."""
     from core import docs, market, stockdata
-    facts = docs.load_facts(st, data["ticker"], P) or []
+    facts = docs.load_facts(st, data["ticker"], P, segar=segar, profil=True) or []
     try:
         info = stockdata.info(data, stockdata.load(st), market.load_cache(st))
     except Exception as e:
@@ -94,7 +99,8 @@ def queue(st, data: dict, P, table: dict, paras: list, title: str) -> bool:
     except Exception as e:
         log.info("%s: NIM emiten tidak dipakai di paket: %s", data["ticker"], e)
     pkg = build_package(data, P, table, info, facts, hl)
-    return write_package(st, pkg)
+    tambah_grafik(st, data, P, pkg)
+    return pkg
 
 
 def refresh_packages(st) -> list[str]:
@@ -189,6 +195,7 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
         "rasio_utama": {"kolom": table.get("cols"), "baris": ratios},
         "saham": {k: _round(info.get(k)) for k in ("price", "price_date", "shares", "mcap", "per", "pbv",
                                                    "free_float", "low52", "high52") if info.get(k) is not None},
+        "pemegang_saham": [[n, round(x, 2)] for n, x in info.get("holders") or []],
         "fakta": [{"no": i + 1, "teks": f.get("text") or f.get("teks"), "sumber": f.get("source") or f.get("sumber"),
                    "tanggal": f.get("date"), "periode": f.get("period")} for i, f in enumerate(facts)],
         "alasan_dibutuhkan": slots,
@@ -218,6 +225,32 @@ def build_package(data: dict, P, table: dict, info: dict, facts: list, highlight
         "simpan_ke": f"_Sistem/_ClaudeDuet/hasil/{key(data['ticker'], P)}.json",
     }
     return pkg
+
+
+def tambah_grafik(st, data, P, pkg: dict) -> None:
+    """Data grafik laporan masuk paket supaya Duet menulis teksnya; gagal = paket tanpa grafik (teks bot dipakai)."""
+    if not (cfg.SETTINGS.get("report") or {}).get("grafik"):
+        return
+    try:
+        from bot3_narrator import figur
+        g = figur.paket(figur.susun(st, data, P))
+    except Exception as e:
+        log.warning("%s: data grafik tidak masuk paket: %s", data["ticker"], e)
+        return
+    if not g:
+        return
+    pkg["grafik"] = g
+    pkg["aturan"].append(
+        "'grafik' (hasil): untuk tiap id di 'grafik' paket, tulis 2 paragraf pendek (total maksimal 90 kata): pertama "
+        "arah datanya, kedua artinya bagi emiten ini, dikaitkan dengan angka emiten di paket. 'teks_bot' adalah versi "
+        "dasar yang boleh diperbaiki. Angka hanya dari paket ('seri', 'hitung', tabel, fakta). Dilarang menebak sebab.")
+    pkg["format_hasil"]["grafik"] = {g[0]["id"]: ["paragraf 1", "paragraf 2"]}
+
+
+def teks_grafik(result: dict) -> list[tuple[str, str]]:
+    g = result.get("grafik") or {}
+    return [(k, str(t)) for k, v in g.items() for t in ([v] if isinstance(v, str) else v or [])] if \
+        isinstance(g, dict) else []
 
 
 def write_package(st, pkg: dict) -> bool:
@@ -310,6 +343,22 @@ def _allowed(pkg: dict) -> dict:
             amt += [v * div for v in row[1:-2] if v is not None]
             num += [v for v in row[1:-2] if v is not None]
             pct += [v for v in row[-2:] if v is not None]
+    pct += [float(x) for _, x in pkg.get("pemegang_saham") or []]
+    for g in pkg.get("grafik") or []:                  # grafik: nilai seri + perubahan yang sudah dihitung bot
+        jenis, d2 = g.get("jenis_nilai", "num"), float(g.get("pembagi") or div)
+        for v in [x for vs in g["seri"].values() for x in vs if x is not None]:
+            if jenis == "amt":
+                amt.append(v * d2)
+                num.append(v)
+            elif jenis == "pct":
+                pct.append(v)
+            else:
+                num.append(v)
+                amt += [v * 1e6, v * 1e3]              # mis. 30,4 juta ton, 596 ribu unit
+        for _, v, jn in g.get("hitung") or []:
+            (pct if jn == "pct" else amt if jn == "amt" else num).append(v * d2 if jn == "amt" else v)
+            if jn == "num":
+                amt += [v * 1e6, v * 1e3]
     for k, v in (pkg.get("saham") or {}).items():
         if isinstance(v, (int, float)):
             (pct if k == "free_float" else mult if k in ("per", "pbv") else num).append(float(v))
@@ -366,6 +415,20 @@ def check(result: dict, pkg: dict) -> list[str]:
                 tol = (lambda a: max(0.15, rnd)) if kind == "pct" else (lambda a: max(TOL * a, rnd, 0.051))
                 if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
                     errs.append(f"halaman 2: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
+    ada = {g["id"] for g in pkg.get("grafik") or []}
+    for gid, txt in teks_grafik(result):
+        if ada and gid not in ada:
+            continue                                       # grafik yang tidak dipakai lagi: teksnya diabaikan
+        if BANNED.search(txt):
+            errs.append(f"grafik {gid}: kata terlarang '{BANNED.search(txt).group(0)}'")
+        for v, kind, rnd in _nums(txt, "id", keep_small=False, tagged="full"):
+            v = abs(v)
+            if kind == "pct" and v < 0.05:
+                continue
+            # angka makro/industri dikutip apa adanya: hanya selisih pembulatan, tanpa toleransi 5%
+            tol = max(0.15, rnd) if kind == "pct" and v < 100 else rnd * 1.02 + 1e-6 * v
+            if not any(abs(a - v) <= tol for a in allowed[kind]):
+                errs.append(f"grafik {gid}: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
     for lang in langs:
         part = result.get(lang) or {}
         title = (part.get("judul") or "").strip() if not v2 else headline(result)

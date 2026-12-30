@@ -1,7 +1,7 @@
 """Menulis workbook Excel per emiten: satu sheet per periode (terbaru di depan) + sheet Data."""
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -249,7 +249,93 @@ def write_validation_sheet(wb: Workbook, tables: list[dict]) -> None:
         ws.column_dimensions[col].width = w
 
 
-def save_workbook(path: Path, tables: list[dict], store: dict) -> Path:
+def _polos(c):
+    """Gaya grafik laporan: tanpa garis kisi, tanpa isian, tanpa garis tepi."""
+    from openpyxl.chart.shapes import GraphicalProperties
+    from openpyxl.drawing.line import LineProperties
+
+    def kosong():
+        g = GraphicalProperties(noFill=True)
+        g.line = LineProperties()
+        g.line.noFill = True
+        return g
+    c.graphical_properties = kosong()
+    c.plot_area.graphicalProperties = kosong()
+    for ax in (c.x_axis, c.y_axis):
+        ax.majorGridlines = None
+        ax.delete = False
+    c.y_axis.graphicalProperties = kosong()
+    c.x_axis.tickLblPos = "low"
+
+
+def write_chart_sheet(wb: Workbook, figs: list[dict]) -> None:
+    """Satu sheet berisi semua grafik laporan (grafik Excel asli) beserta datanya di sebelah kanan."""
+    from openpyxl.chart import BarChart, LineChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    from openpyxl.chart.shapes import GraphicalProperties
+    ws = wb.create_sheet("Grafik")
+    ws.sheet_view.showGridLines = False
+    KOL, TINGGI, r = 12, 20, 1                                 # data mulai kolom L; tiap grafik 20 baris
+    for fig in figs:
+        ws.cell(row=r, column=1, value=f"Figure {fig['no']}. {fig['judul']}").font = Font(name=F, bold=True, size=10,
+                                                                                         color=SECTION)
+        ws.cell(row=r + TINGGI - 2, column=1, value=fig["sumber"]).font = Font(name=F, size=8, italic=True,
+                                                                               color="7F7F7F")
+        for j, h in enumerate([""] + [x["nama"] for x in fig["seri"]]):
+            c = ws.cell(row=r + 1, column=KOL + j, value=h)
+            c.font, c.fill = Font(name=F, bold=True, color="FFFFFF", size=9), PatternFill("solid", fgColor=NAVY)
+        for i, l in enumerate(fig["label"]):
+            ws.cell(row=r + 2 + i, column=KOL, value=l).font = Font(name=F, size=9)
+            for j, x in enumerate(fig["seri"], 1):
+                c = ws.cell(row=r + 2 + i, column=KOL + j, value=x["nilai"][i])
+                c.font = Font(name=F, size=9)
+                c.number_format = "#,##0" + ("." + "0" * fig["desimal"] if fig["desimal"] else "")
+        n = len(fig["label"])
+        kelompok = [[j] for j in range(len(fig["seri"]))] if fig.get("berdampingan") else [range(len(fig["seri"]))]
+        for g, idx in enumerate(kelompok):
+            idx = list(idx)
+            garis = all(fig["seri"][j].get("tipe") in ("garis", "tangga") for j in idx)
+            ch = LineChart() if garis else BarChart()
+            if not garis:
+                ch.type, ch.gapWidth = "col", 60
+                if fig.get("tumpuk"):
+                    ch.grouping, ch.overlap = "stacked", 100
+            for j in idx:
+                ch.add_data(Reference(ws, min_col=KOL + 1 + j, min_row=r + 1, max_row=r + 1 + n), titles_from_data=True)
+            ch.set_categories(Reference(ws, min_col=KOL, min_row=r + 2, max_row=r + 1 + n))
+            for x, j in zip(ch.series, idx):
+                w = fig["seri"][j]["warna"].lstrip("#")
+                if garis:
+                    x.graphicalProperties = GraphicalProperties()
+                    x.graphicalProperties.line.solidFill, x.graphicalProperties.line.width = w, 28575
+                    x.marker.symbol, x.marker.size, x.smooth = "circle", 6, False
+                    x.marker.graphicalProperties = GraphicalProperties(solidFill=w)
+                    x.marker.graphicalProperties.line.noFill = True
+                else:
+                    x.graphicalProperties = GraphicalProperties(solidFill=w)
+                    x.graphicalProperties.line.noFill = True
+            if not fig.get("tumpuk"):
+                ch.dataLabels = DataLabelList()
+                ch.dataLabels.showVal = True
+                for a in ("showSerName", "showCatName", "showLegendKey", "showPercent"):
+                    setattr(ch.dataLabels, a, False)
+                ch.dataLabels.position = "t" if garis else "outEnd"
+            _polos(ch)
+            if fig.get("sumbu_bebas"):
+                from bot3_narrator.figur import _sumbu
+                lo, hi, st = _sumbu([y for j in idx for y in fig["seri"][j]["nilai"]], False)
+                ch.y_axis.scaling.min, ch.y_axis.scaling.max, ch.y_axis.majorUnit = lo, hi, st
+            ch.legend.position = "b"
+            ch.width, ch.height = (19.5, 8.6) if len(kelompok) == 1 else (9.7, 8.6)
+            ws.add_chart(ch, f"{'A' if g == 0 else 'F'}{r + 1}")
+        r += TINGGI
+    for col in range(1, KOL - 1):
+        ws.column_dimensions[get_column_letter(col)].width = 10
+    for col in range(KOL, KOL + 6):
+        ws.column_dimensions[get_column_letter(col)].width = 18
+
+
+def save_workbook(path: Path, tables: list[dict], store: dict, figs: list[dict] | None = None) -> Path:
     from core.fmt import unit_info
     scale = unit_info(store["currency"])[0]
     wb = Workbook()
@@ -264,6 +350,8 @@ def save_workbook(path: Path, tables: list[dict], store: dict) -> Path:
         latest = max(tables, key=lambda t: t["period"])
         write_period_sheet(wb, "Analisis", latest, name, store["ticker"], store["currency"], scale)
         wb.move_sheet("Analisis", offset=len(wb.sheetnames))
+    if figs:
+        write_chart_sheet(wb, figs)
     write_data_sheet(wb, store, scale)
     write_validation_sheet(wb, tables)
     wb.save(path)

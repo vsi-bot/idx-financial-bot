@@ -257,6 +257,59 @@ def cmd_pratinjau(args):
             print(f"{tk} {P.label}: pratinjau dibuat; fakta dokumen dipakai: {len(data['docs']['facts'])}; pemeriksa: {bad or 'lolos'}")
 
 
+def cmd_pratinjau_laporan(args):
+    """Laporan lengkap (PDF) + Excel bergrafik ke `_Sistem/Pratinjau Laporan` di Drive. Tidak mengirim ke Discord dan
+    tidak mengubah data, antrean, atau hasil narasi. Narasi: `_ClaudeDuet/pratinjau`, lalu `_ClaudeDuet/hasil`."""
+    import json
+    from bot2_extractor import excel_out, metrics, store
+    from bot2_extractor.extractor import _grafik, workbook_name
+    from bot3_narrator import duet, report_v2
+    from core import market
+    from core import config as cfg
+    from core.periods import Period
+    from core.storage import get_storage
+    st, gagal = get_storage(), []
+    out = st.folder(f"{cfg.FOLDERS['system']}/Pratinjau Laporan")
+    cfg.WORK_DIR.mkdir(parents=True, exist_ok=True)
+    for tk in [t.strip().upper() for t in args.tickers.split(",") if t.strip()]:
+        data = store.load(tk)
+        P = Period.parse_label(args.periods.strip().upper()) if args.periods.strip() else \
+            max(Period.parse_key(k) for k in data["periods"])
+        try:
+            market.attach(data, market.load_cache(st))
+        except Exception as e:
+            logging.info("%s: data pasar tidak terpasang: %s", tk, e)
+        try:
+            table = metrics.build(data, P)
+            pkg = duet.prepare(st, data, P, table, [], "", segar=True)
+            res = None
+            for d in ("pratinjau", "hasil"):
+                fid = st.folder(f"{duet.DIR}/{d}", create=False)
+                f = st.find(fid, f"{duet.key(tk, P)}.json") if fid else None
+                if f:
+                    res = json.loads(st.download(f["id"], cfg.WORK_DIR / f"pv_{tk}.json").read_text(encoding="utf-8"))
+                    break
+            if not res:
+                raise ValueError("belum ada narasi")
+            errs = duet.check(res, pkg)
+            print(f"{tk} {P.label}: narasi dari '{d}', pemeriksa: {errs or 'lolos'}; grafik: "
+                  f"{[g['id'] for g in pkg.get('grafik', [])]}")
+            if errs:
+                raise ValueError(f"narasi tidak lolos: {len(errs)} temuan")
+            pdf, _ = report_v2.build(st, data, P, table, "pdf", res)
+            st.upload(pdf, out, pdf.name, "application/pdf")
+            xl = cfg.WORK_DIR / workbook_name(tk)
+            tables = [metrics.build(data, Period.parse_key(k)) for k in sorted(data["periods"])]
+            excel_out.save_workbook(xl, tables, data, _grafik(st, data))
+            st.upload(xl, out, xl.name)
+            print(f"{tk} {P.label}: {pdf.name} dan {xl.name} disimpan ke Pratinjau Laporan")
+        except Exception as e:
+            logging.exception("%s: pratinjau laporan gagal", tk)
+            gagal.append(f"{tk} ({e})")
+    print("Gagal:", gagal or "-")
+    return gagal
+
+
 def cmd_send(args=None):
     """Bot 3 tahap akhir: kirim antrean ke Discord berurutan per emiten."""
     from bot3_narrator import narrator
@@ -282,6 +335,9 @@ def main():
     dg = sub.add_parser("diagnosa", help="tampilkan struktur file Excel di folder emiten (nama sheet, sel awal)")
     dg.add_argument("--ticker", required=True)
     dg.add_argument("--period", required=True)
+    pl = sub.add_parser("pratinjau-laporan", help="laporan lengkap + Excel bergrafik ke folder pratinjau Drive")
+    pl.add_argument("--tickers", required=True)
+    pl.add_argument("--periods", default="", help="mis. 3Q26 (kosong = terbaru)")
     sub.add_parser("perintah", help="perintah slash Discord (/pdf /word /excel) dari env PERINTAH")
     sub.add_parser("daftar-perintah", help="daftarkan perintah slash ke server Discord")
     di = sub.add_parser("duet-isi", help="tambah paket Claude Duet sekarang")
@@ -330,6 +386,8 @@ def main():
             cmd_duet_isi(args)
         elif args.cmd == "pratinjau":
             cmd_pratinjau(args)
+        elif args.cmd == "pratinjau-laporan":
+            failed = cmd_pratinjau_laporan(args)
         elif args.cmd == "diagnosa":
             from openpyxl import load_workbook
             from bot1_collector.collector import period_path

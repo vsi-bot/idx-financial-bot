@@ -1,0 +1,857 @@
+# Indikator makro dan industri untuk halaman grafik laporan (core/indikator.py, bot3_narrator/figur.py).
+# katalog : cara membaca dan menampilkan tiap indikator. Kunci = nama di Sheet pohon logika.
+# emiten  : KODE -> [indikator, bobot, arah pengaruh ke kinerja, akar/penggerak], disalin dari Sheet pohon logika
+#           (30 Des 2026). Indikator tanpa data di database tidak dicantumkan dan otomatis tidak tampil.
+# Catatan : TINS memakai harga timah; baris emas dan tembaga di pohon logika tidak dipakai (TINS menjual timah).
+katalog:
+  Kurs USD/IDR (JISDOR):
+    id: kurs
+    db: jisdor
+    tampil: kurs
+    bagian: makro
+    judul: Nilai Tukar USD/IDR
+    nama: Kurs JISDOR
+    awal: Rp
+    akhir: ' per dolar AS'
+    satuan: Rp
+    desimal: 0
+    sumber: Bank Indonesia (JISDOR)
+  BI-Rate:
+    id: inflasi
+    tampil: inflasi
+    bagian: makro
+  Inflasi IHK (YoY):
+    id: inflasi
+    tampil: inflasi
+    bagian: makro
+  Pertumbuhan PDB riil:
+    id: pdb
+    tampil: pdb
+    bagian: makro
+  Konsumsi rumah tangga (PDB):
+    id: pdb
+    tampil: pdb
+    bagian: makro
+  Indeks Keyakinan Konsumen:
+    id: ikk
+    db: ekonomi
+    tab: ID - Consumer Confidence
+    tampil: garis_bulan
+    bagian: makro
+    judul: Indeks Keyakinan Konsumen
+    nama: Indeks Keyakinan Konsumen
+    satuan: indeks
+    desimal: 1
+    sumber: Survei Konsumen Bank Indonesia
+  Yield SBN 10 tahun:
+    id: sbn
+    db: industri
+    tab: Yield SBN 10Y
+    tampil: garis_bulan
+    bagian: makro
+    judul: Imbal Hasil SBN 10 Tahun, Rata-rata Bulanan
+    nama: Imbal hasil SBN 10 tahun
+    akhir: '%'
+    satuan: '%'
+    desimal: 2
+    sumber: TradingView
+  Penyerapan tenaga kerja formal:
+    id: formal
+    db: industri
+    tab: Pekerja formal
+    tampil: batang_bulan
+    bagian: makro
+    judul: Jumlah Pekerja Formal
+    nama: Jumlah pekerja formal
+    akhir: ' juta orang'
+    satuan: juta orang
+    desimal: 1
+    skala: 1.0e-06
+    sumber: BPS (Sakernas)
+  Pertumbuhan kredit perbankan:
+    id: kredit
+    db: ekonomi
+    tab: ID - Loan Growth YoY
+    tampil: persen_bulan
+    bagian: industri
+    judul: Pertumbuhan Kredit Perbankan
+    nama: Kredit perbankan nasional
+    satuan: '% YoY'
+    desimal: 2
+    sumber: Bank Indonesia
+  Indeks Penjualan Riil (ritel):
+    id: ipr
+    db: ekonomi
+    tab: ID - Retail Sales YoY
+    tampil: persen_bulan
+    bagian: industri
+    judul: Pertumbuhan Indeks Penjualan Riil
+    nama: Indeks Penjualan Riil
+    satuan: '% YoY'
+    desimal: 1
+    sumber: Survei Penjualan Eceran Bank Indonesia
+  Penjualan sepeda motor:
+    id: motor
+    db: industri
+    tab: Penjualan sepeda motor
+    tampil: batang_bulan
+    bagian: industri
+    judul: Penjualan Sepeda Motor Domestik
+    nama: Penjualan sepeda motor domestik
+    akhir: ' ribu unit'
+    satuan: ribu unit
+    desimal: 0
+    skala: 0.001
+    jumlah: true
+    sumber: AISI
+  Volume ekspor batu bara Indonesia:
+    id: ekspor_batu_bara
+    db: industri
+    tab: Ekspor batu bara
+    tampil: batang_bulan
+    bagian: industri
+    judul: Volume Ekspor Batu Bara Indonesia
+    nama: Volume ekspor batu bara Indonesia
+    akhir: ' juta ton'
+    satuan: juta ton
+    desimal: 1
+    skala: 0.001
+    jumlah: true
+    sumber: BPS
+  Harga emas:
+    id: emas
+    db: industri
+    tab: Emas
+    tampil: harga
+    bagian: industri
+    judul: Harga Emas COMEX
+    nama: Harga emas COMEX
+    awal: US$
+    akhir: ' per troy ounce'
+    satuan: US$/troy ounce
+    desimal: 0
+    sumber: COMEX
+  Harga batu bara Newcastle:
+    id: newcastle
+    db: industri
+    tab: Batu bara Newcastle
+    tampil: harga
+    bagian: industri
+    judul: Harga Batu Bara Newcastle
+    nama: Harga batu bara Newcastle
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 1
+    sumber: ICE
+  Harga batu bara metalurgi (kokas):
+    id: kokas
+    db: industri
+    tab: Batu bara kokas
+    tampil: harga
+    bagian: industri
+    judul: Harga Batu Bara Kokas Australia
+    nama: Harga batu bara kokas Australia
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 1
+    sumber: SGX
+  Harga minyak Brent:
+    id: brent
+    db: industri
+    tab: Minyak Brent
+    tampil: harga
+    bagian: industri
+    judul: Harga Minyak Brent
+    nama: Harga minyak Brent
+    awal: US$
+    akhir: ' per barel'
+    satuan: US$/barel
+    desimal: 1
+    sumber: ICE
+  Harga minyak mentah Indonesia (ICP):
+    id: icp
+    db: industri
+    tab: ICP
+    tampil: harga
+    bagian: industri
+    judul: Harga Minyak Mentah Indonesia (ICP)
+    nama: Harga minyak mentah Indonesia (ICP)
+    awal: US$
+    akhir: ' per barel'
+    satuan: US$/barel
+    desimal: 1
+    sumber: Kementerian ESDM
+  Harga gas (HGBT, LNG JKM):
+    id: lng
+    db: industri
+    tab: LNG JKM
+    tampil: harga
+    bagian: industri
+    judul: Harga LNG JKM
+    nama: Harga LNG JKM
+    awal: US$
+    akhir: ' per MMBtu'
+    satuan: US$/MMBtu
+    desimal: 1
+    sumber: NYMEX
+  Harga CPO:
+    id: cpo
+    db: industri
+    tab: CPO
+    tampil: harga
+    bagian: industri
+    judul: Harga CPO Bursa Malaysia
+    nama: Harga CPO Bursa Malaysia
+    awal: MYR
+    akhir: ' per ton'
+    satuan: MYR/ton
+    desimal: 0
+    sumber: Bursa Malaysia
+  Harga nikel LME:
+    id: nikel
+    db: industri
+    tab: Nikel LME
+    tampil: harga
+    bagian: industri
+    judul: Harga Nikel LME
+    nama: Harga nikel LME
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: London Metal Exchange
+  Harga tembaga LME:
+    id: tembaga
+    db: industri
+    tab: Tembaga LME
+    tampil: harga
+    bagian: industri
+    judul: Harga Tembaga LME
+    nama: Harga tembaga LME
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: London Metal Exchange
+  Harga aluminium LME:
+    id: aluminium
+    db: industri
+    tab: Aluminium LME
+    tampil: harga
+    bagian: industri
+    judul: Harga Aluminium LME
+    nama: Harga aluminium LME
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: London Metal Exchange
+  Harga timah LME:
+    id: timah
+    db: industri
+    tab: Timah LME
+    tampil: harga
+    bagian: industri
+    judul: Harga Timah LME
+    nama: Harga timah LME
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: London Metal Exchange
+  Harga gandum:
+    id: gandum
+    db: industri
+    tab: Gandum
+    tampil: harga
+    bagian: industri
+    judul: Harga Gandum CBOT
+    nama: Harga gandum CBOT
+    awal: ''
+    akhir: ' sen dolar AS per bushel'
+    satuan: sen US$/bushel
+    desimal: 0
+    sumber: CBOT
+  Harga bungkil kedelai:
+    id: bungkil
+    db: industri
+    tab: Bungkil kedelai
+    tampil: harga
+    bagian: industri
+    judul: Harga Bungkil Kedelai CBOT
+    nama: Harga bungkil kedelai CBOT
+    awal: US$
+    akhir: ' per short ton'
+    satuan: US$/short ton
+    desimal: 1
+    sumber: CBOT
+  Harga susu bubuk (GDT):
+    id: susu
+    db: industri
+    tab: Susu bubuk WMP
+    tampil: harga
+    bagian: industri
+    judul: Harga Susu Bubuk WMP NZX
+    nama: Harga susu bubuk WMP NZX
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: NZX
+  Harga baja (HRC):
+    id: baja
+    db: industri
+    tab: Baja HRC
+    tampil: harga
+    bagian: industri
+    judul: Harga Baja HRC Amerika Serikat
+    nama: Harga baja HRC Amerika Serikat
+    awal: US$
+    akhir: ' per short ton'
+    satuan: US$/short ton
+    desimal: 0
+    sumber: COMEX
+  Harga kakao & kopi:
+    id: kakao
+    db: industri
+    tab: Kakao
+    tampil: harga
+    bagian: industri
+    judul: Harga Kakao ICE
+    nama: Harga kakao ICE
+    awal: US$
+    akhir: ' per ton'
+    satuan: US$/ton
+    desimal: 0
+    sumber: ICE
+
+emiten:
+  BBCA:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, campuran, Biaya dana & NIM]
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Transaksi & dana murah]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BBRI:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BMRI:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BBNI:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kredit korporasi & ekspor]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BBTN:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, campuran, Biaya dana & NIM]
+  BFIN:
+  - [BI-Rate, Tinggi, turun, Biaya dana]
+  - [Penjualan sepeda motor, Sedang, naik, Pembiayaan jaminan BPKB]
+  BRIS:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BJTM:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, naik, Biaya dana & NIM]
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Kredit konsumer pegawai]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BTPS:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, campuran, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BDMN:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, campuran, Biaya dana & NIM]
+  - [Penjualan sepeda motor, Sedang, naik, Pembiayaan kendaraan (Adira)]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BJBR:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Kredit konsumer pegawai]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  ARTO:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, naik, Biaya dana & NIM]
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Ekosistem digital]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  BNGA:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, campuran, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  NISP:
+  - [Pertumbuhan kredit perbankan, Tinggi, naik, Pertumbuhan kredit]
+  - [BI-Rate, Tinggi, turun, Biaya dana & NIM]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan kredit]
+  TUGU:
+  - [Harga minyak Brent, Sedang, naik, Asuransi energi]
+  - [Yield SBN 10 tahun, Sedang, naik, Hasil investasi]
+  - [Inflasi IHK (YoY), Sedang, turun, Klaim]
+  ADRO:
+  - [Harga batu bara metalurgi (kokas), Tinggi, naik, Harga jual batu bara metalurgi]
+  - [Harga aluminium LME, Tinggi, naik, Penjualan aluminium]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  ITMG:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  PTBA:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  AADI:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  AKRA:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  ADMR:
+  - [Harga batu bara metalurgi (kokas), Tinggi, naik, Harga batu bara metalurgi]
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga aluminium LME, Tinggi, naik, Pendapatan Penjualan aluminium]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  DEWA:
+  - [Harga batu bara Newcastle, Sedang, naik, Permintaan klien]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  RAJA:
+  - [Harga minyak Brent, Tinggi, naik, Harga jual minyak]
+  - [Harga minyak mentah Indonesia (ICP), Tinggi, naik, Harga jual Indonesia]
+  - ['Harga gas (HGBT, LNG JKM)', Sedang, naik, Harga gas]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  ENRG:
+  - [Harga minyak Brent, Tinggi, naik, Harga jual minyak]
+  - [Harga minyak mentah Indonesia (ICP), Tinggi, naik, Harga jual Indonesia]
+  - ['Harga gas (HGBT, LNG JKM)', Sedang, naik, Harga gas]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  PGAS:
+  - ['Harga gas (HGBT, LNG JKM)', Tinggi, turun, Kebijakan harga gas (HGBT)]
+  - ['Harga gas (HGBT, LNG JKM)', Tinggi, naik, Pendapatan Niaga gas bumi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  - [Harga minyak Brent, Rendah, naik, Harga jual minyak]
+  - [Harga minyak mentah Indonesia (ICP), Rendah, naik, Harga jual Indonesia]
+  TEBE:
+  - [Harga batu bara Newcastle, Sedang, naik, Harga batu bara pelanggan]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan pelanggan tambang dalam USD]
+  RMKE:
+  - [Harga batu bara Newcastle, Tinggi, naik, Permintaan klien]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  MEDC:
+  - [Harga minyak Brent, Tinggi, naik, Harga jual minyak]
+  - [Harga minyak mentah Indonesia (ICP), Tinggi, naik, Harga jual Indonesia]
+  - [Harga tembaga LME, Sedang, naik, Harga tembaga]
+  - ['Harga gas (HGBT, LNG JKM)', Sedang, naik, Harga gas]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  BUMI:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  - [Harga emas, Sedang, naik, Pendapatan Emas]
+  HRUM:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Rendah, naik, Harga batu bara]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  IATA:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual ekspor]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  CUAN:
+  - [Harga batu bara Newcastle, Tinggi, naik, Penjualan batu bara]
+  - [Harga batu bara metalurgi (kokas), Sedang, naik, Batu bara metalurgi (DBK)]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  BYAN:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  DSSA:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  BSSR:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  ELSA:
+  - [Harga minyak Brent, Sedang, naik, Harga minyak]
+  - [Harga batu bara Newcastle, Sedang, naik, Permintaan klien]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  SGER:
+  - [Volume ekspor batu bara Indonesia, Tinggi, naik, Volume ekspor]
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  - [Harga nikel LME, Rendah, naik, Penjualan nikel]
+  KKGI:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual ekspor]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  INDY:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga jual batu bara]
+  - [Harga emas, Sedang, naik, Harga emas]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  PTRO:
+  - [Harga batu bara Newcastle, Sedang, naik, Permintaan klien]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  ABMM:
+  - [Harga batu bara Newcastle, Tinggi, naik, Harga batu bara]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  RATU:
+  - [Harga minyak Brent, Tinggi, naik, Harga jual minyak]
+  - [Harga minyak mentah Indonesia (ICP), Tinggi, naik, Harga jual Indonesia]
+  - ['Harga gas (HGBT, LNG JKM)', Sedang, naik, Penjualan gas]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Pendapatan dalam USD]
+  UNIQ:
+  - [Harga batu bara Newcastle, Sedang, naik, Permintaan klien]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  KLBF:
+  - [Kurs USD/IDR (JISDOR), Tinggi, turun, Bahan baku impor]
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Pendapatan Nutritionals]
+  MIKA:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  SIDO:
+  - [Kurs USD/IDR (JISDOR), Tinggi, turun, Bahan baku impor]
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Pendapatan Makanan dan minuman]
+  HEAL:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  PRDA:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  DKHH:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  - [BI-Rate, Sedang, turun, Biaya bunga pinjaman bank]
+  OMED:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  ULTJ:
+  - [Harga susu bubuk (GDT), Tinggi, turun, Harga susu]
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  TAPG:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  ICBP:
+  - [Harga gandum, Tinggi, turun, Harga gandum]
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Harga CPO, Sedang, turun, Harga CPO]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  CPIN:
+  - [Harga bungkil kedelai, Tinggi, turun, Biaya pakan impor]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Kurs]
+  CMRY:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Harga susu bubuk (GDT), Sedang, turun, Harga susu]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  INDF:
+  - [Harga gandum, Tinggi, turun, Harga gandum]
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Harga CPO, Sedang, naik, Harga CPO]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  LSIP:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  UNVR:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Harga CPO, Sedang, turun, Harga CPO (bahan baku)]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  JPFA:
+  - [Harga bungkil kedelai, Tinggi, turun, Biaya pakan impor]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Kurs]
+  AALI:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  AMRT:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  MYOR:
+  - [Harga kakao & kopi, Tinggi, turun, 'Harga kakao, kopi, gula']
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  DSNG:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  WIIM:
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  HMSP:
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  GGRM:
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  STAA:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  CLEO:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  VICI:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  SIMP:
+  - [Harga CPO, Tinggi, naik, Harga jual CPO]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual CPO mengacu USD]
+  MIDI:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  SMSM:
+  - [Penjualan sepeda motor, Tinggi, naik, Penjualan motor]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Ekspor suku cadang]
+  - [BI-Rate, Sedang, turun, Suku bunga kredit kendaraan]
+  MAPA:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  ACES:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  AUTO:
+  - [Penjualan sepeda motor, Tinggi, naik, Penjualan motor]
+  - [BI-Rate, Sedang, turun, Suku bunga kredit kendaraan]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya komponen impor]
+  ERAA:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  SCMA:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  HRTA:
+  - [Harga emas, Tinggi, naik, Harga emas]
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  MAPI:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Penjualan ritel]
+  - [Indeks Keyakinan Konsumen, Tinggi, naik, Keyakinan konsumen]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya barang impor]
+  MPMX:
+  - [Penjualan sepeda motor, Tinggi, naik, Penjualan motor]
+  - [BI-Rate, Sedang, turun, Suku bunga kredit kendaraan]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya komponen impor]
+  PART:
+  - [Penjualan sepeda motor, Tinggi, naik, Penjualan motor]
+  - [Harga baja (HRC), Sedang, turun, Bahan baku logam]
+  - [BI-Rate, Sedang, turun, Suku bunga kredit kendaraan]
+  TLKM:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang & capex USD]
+  TOWR:
+  - [BI-Rate, Sedang, turun, Biaya bunga]
+  JSMR:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  ISAT:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang & capex USD]
+  POWR:
+  - ['Harga gas (HGBT, LNG JKM)', Tinggi, turun, Harga gas]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  BREN:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  KETR:
+  - [BI-Rate, Sedang, turun, Biaya bunga obligasi]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Material impor]
+  KEEN:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  MTEL:
+  - [BI-Rate, Sedang, turun, Biaya bunga]
+  TOTL:
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Daya beli]
+  PGEO:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  INET:
+  - [Penyerapan tenaga kerja formal, Tinggi, naik, Permintaan alih daya]
+  - [BI-Rate, Sedang, turun, Biaya bunga obligasi & sukuk]
+  IPCC:
+  - [Pertumbuhan PDB riil, Sedang, naik, Volume perdagangan]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  SSIA:
+  - [Pertumbuhan PDB riil, Sedang, naik, Investasi]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  UNTR:
+  - [Harga batu bara Newcastle, Sedang, naik, Permintaan klien]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang USD]
+  - [Harga emas, Rendah, naik, Harga emas]
+  ASII:
+  - [Penjualan sepeda motor, Tinggi, naik, Penjualan motor]
+  - [Harga batu bara Newcastle, Sedang, naik, Harga batu bara (UNTR)]
+  - [Harga CPO, Sedang, naik, Harga CPO (AALI)]
+  - [BI-Rate, Sedang, turun, Suku bunga kredit kendaraan]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya komponen impor]
+  MARK:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  IMPC:
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Daya beli]
+  ASGR:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  SMIL:
+  - [BI-Rate, Sedang, turun, Biaya bunga]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Harga unit impor]
+  BNBR:
+  - [BI-Rate, Tinggi, turun, Beban bunga mengambang (tol)]
+  - [Harga baja (HRC), Sedang, turun, Bahan baku baja]
+  MUTU:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Pertumbuhan PDB riil, Tinggi, naik, Pendapatan Testing]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  ARNA:
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Daya beli]
+  SPTO:
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Daya beli]
+  AVIA:
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Daya beli]
+  ANTM:
+  - [Harga emas, Tinggi, naik, Harga emas]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Harga nikel LME, Rendah, naik, Harga jual nikel]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  INKP:
+  - [Kurs USD/IDR (JISDOR), Tinggi, naik, Pendapatan USD]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  INCO:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  ESSA:
+  - [Harga minyak Brent, Sedang, turun, Harga minyak]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  INTP:
+  - [Harga batu bara Newcastle, Tinggi, turun, Biaya energi]
+  ARCI:
+  - [Harga emas, Tinggi, naik, Harga jual emas]
+  - [Harga tembaga LME, Sedang, naik, Harga tembaga]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  TINS:
+  - [Harga timah LME, Tinggi, naik, Harga timah]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  BRMS:
+  - [Harga emas, Tinggi, naik, Harga jual emas]
+  - [Harga tembaga LME, Sedang, naik, Harga tembaga]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  AMMN:
+  - [Harga emas, Tinggi, naik, Harga jual emas]
+  - [Harga tembaga LME, Sedang, naik, Harga tembaga]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  SMGR:
+  - [Harga batu bara Newcastle, Tinggi, turun, Biaya energi]
+  NICL:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  TKIM:
+  - [Kurs USD/IDR (JISDOR), Tinggi, naik, Pendapatan USD]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  DKFT:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  NCKL:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  SRSN:
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Penjualan ekspor]
+  BRPT:
+  - [Harga minyak Brent, Sedang, turun, Harga minyak]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  TPIA:
+  - [Harga minyak Brent, Sedang, turun, Harga minyak]
+  - [Pertumbuhan PDB riil, Sedang, naik, Permintaan]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  MBMA:
+  - [Harga nikel LME, Tinggi, naik, Harga jual nikel]
+  - [Harga batu bara Newcastle, Sedang, turun, Biaya energi]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Harga jual mineral mengacu USD]
+  MDKA:
+  - [Harga nikel LME, Tinggi, naik, Harga nikel]
+  - [Harga emas, Sedang, naik, Harga jual emas]
+  - [Harga tembaga LME, Sedang, naik, Harga tembaga]
+  - [Kurs USD/IDR (JISDOR), Sedang, naik, Kurs]
+  DMAS:
+  - [Pertumbuhan PDB riil, Sedang, naik, Investasi]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  CTRA:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  PWON:
+  - [Indeks Penjualan Riil (ritel), Sedang, naik, Penjualan ritel (mal)]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  BSDE:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  - [Indeks Penjualan Riil (ritel), Sedang, naik, Pendapatan Sewa]
+  LPKR:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  CBDK:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  GPRA:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  KIJA:
+  - [Pertumbuhan PDB riil, Sedang, naik, Investasi]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  SMRA:
+  - [Indeks Penjualan Riil (ritel), Tinggi, naik, Pendapatan Properti Investasi]
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  PANI:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  BKSL:
+  - [BI-Rate, Sedang, turun, Biaya dana]
+  - [Indeks Penjualan Riil (ritel), Sedang, naik, 'Pendapatan Hotel, restoran dan taman hiburan']
+  EMTK:
+  - [Konsumsi rumah tangga (PDB), Tinggi, naik, Volume penjualan]
+  - [Inflasi IHK (YoY), Sedang, turun, Daya beli]
+  - [Indeks Keyakinan Konsumen, Sedang, naik, Keyakinan konsumen]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Biaya bahan baku impor]
+  WIFI:
+  - [Konsumsi rumah tangga (PDB), Sedang, naik, Daya beli]
+  - [Kurs USD/IDR (JISDOR), Sedang, turun, Beban utang & capex USD]
+  SMDR:
+  - [Pertumbuhan PDB riil, Sedang, naik, Volume perdagangan]
+  - [Harga minyak Brent, Sedang, turun, Biaya bahan bakar]

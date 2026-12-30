@@ -653,6 +653,15 @@ def _real_factor(factor: float, currency: str, *tables) -> float:
     return 1.0 if len(v) >= 20 and sum(x % factor == 0 for x in v) / len(v) >= 0.9 else factor
 
 
+def _real_currency(meta: dict, bs) -> str:
+    """Sebagian Excel salah menulis mata uang "Rupiah" padahal angkanya dolar penuh (ARCI 3Q26). Tandanya: kurs konversi
+    diisi, satuan penuh, dan total aset terlalu kecil untuk rupiah. Pencocokan dengan periode lain ada di store.align."""
+    ta = next((r["cur"] for r in bs if _n(r["en"]) == "total assets" and r["cur"]), None)
+    small = ta and 1e8 <= ta < MIN_ASSETS["IDR"] / 10
+    return "USD" if meta["currency"] == "IDR" and meta["factor"] <= 1 and (meta.get("fx_rate") or 0) > 1000 and small \
+        else meta["currency"]
+
+
 def _fix_total_assets(bs) -> None:
     """Total aset salah ketik di sumber (mis. ANTM 2Q23 tertulis 36,368666): pakai total liabilitas dan ekuitas."""
     ta = _find(bs, "Total assets")
@@ -670,6 +679,7 @@ def parse(path) -> dict:
     bs = _pick(wb, "Statement of financial position")
     if not isr and not bs:
         raise ValueError("Excel hanya berisi informasi umum, tanpa laporan keuangan (perlu diunggah ulang)")
+    meta["currency"] = _real_currency(meta, bs)
     meta["factor"] = _real_factor(meta["factor"], meta["currency"], bs, isr)
     _fix_total_assets(bs)
     o = Out(meta["factor"])

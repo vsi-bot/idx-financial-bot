@@ -52,6 +52,30 @@ def needs_fix(entry: dict | None, currency: str, sig_old: dict | None) -> bool:
     return tl is not None and eq is not None and abs((tl + eq + (c.get("bs_syirkah") or 0)) / ta - 1) > 0.005
 
 
+_hist: dict[str, dict] = {}                 # data riwayat per emiten, dibaca sekali per proses
+
+
+def _acuan(data: dict, key: str) -> dict | None:
+    """Laporan akhir tahun sebelumnya: dari data laporan, atau data riwayat untuk tahun sebelum data.start_year."""
+    ref = store.akhir_tahun_lalu(data["periods"], key)
+    if ref:
+        return ref
+    tk = data["ticker"]
+    if tk not in _hist:
+        from bot2_extractor import history
+        _hist[tk] = history.load(tk)["periods"]
+    return store.akhir_tahun_lalu(_hist[tk], key)
+
+
+def perlu_ulang(data: dict, key: str) -> bool:
+    """Periode tersimpan yang salah baca (needs_fix) atau salah mata uang."""
+    e = data["periods"].get(key)
+    if not e:
+        return False
+    cur = e.get("currency") or data.get("currency", "IDR")
+    return needs_fix(e, cur, data["files"].get(key)) or store.beda_mata_uang(e, _acuan(data, key), cur) is not None
+
+
 def run(ticker: str, force: bool = False) -> dict:
     st = get_storage()
     data = store.load(ticker)
@@ -70,7 +94,7 @@ def run(ticker: str, force: bool = False) -> dict:
         if str(data.get("template", "")).startswith("bank"):
             sig["v"] = BANK_PARSER_REV               # definisi aset produktif (NIM) berubah -> ekstrak ulang sekali
         old_sig = data["files"].get(p.key) or {}
-        fix = needs_fix(data["periods"].get(p.key), data.get("currency", "IDR"), old_sig)
+        fix = perlu_ulang(data, p.key)
         if fix or old_sig.get("fix"):
             sig["fix"] = FIX_REV if fix else old_sig["fix"]
         if not force and not fix and old_sig == sig:
@@ -89,6 +113,7 @@ def run(ticker: str, force: bool = False) -> dict:
             discord.status(f"{ticker}: report template ({parsed['industry']}) is not mapped yet. "
                            f"Send this file to the bot developer.", "warn")
             continue
+        store.align(parsed, _acuan(data, p.key))
         missing = [k for k in REQUIRED.get(parsed["template"], []) if not parsed["cur"].get(k)]
         if missing:
             discord.status(f"{ticker} {p.label}: required items not found in Excel: {', '.join(missing)}. "
@@ -139,6 +164,7 @@ def run(ticker: str, force: bool = False) -> dict:
 
     if not data["periods"]:
         return data
+    data["currency"] = data["periods"][max(data["periods"], key=Period.parse_key)].get("currency") or data["currency"]
     try:                                          # harga & PBV terkini (cache data pasar milik bot, read-only ke sumber)
         from core import market
         market.attach(data, market.load_cache(st))

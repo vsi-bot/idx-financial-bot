@@ -241,16 +241,45 @@ def tambah_grafik(st, data, P, pkg: dict) -> None:
         return
     pkg["grafik"] = g
     pkg["aturan"].append(
-        "'grafik' (hasil): untuk tiap id di 'grafik' paket, tulis 2 paragraf pendek (total maksimal 90 kata): pertama "
-        "arah datanya, kedua artinya bagi emiten ini, dikaitkan dengan angka emiten di paket. 'teks_bot' adalah versi "
-        "dasar yang boleh diperbaiki. Angka hanya dari paket ('seri', 'hitung', tabel, fakta). Dilarang menebak sebab.")
-    pkg["format_hasil"]["grafik"] = {g[0]["id"]: ["paragraf 1", "paragraf 2"]}
+        "'grafik' (hasil): untuk tiap id di 'grafik' paket tulis {'judul', 'paragraf', 'sumber'}. 'judul' = temuan utama "
+        "4-9 kata, bukan nama grafik. 'paragraf' = 2-3 paragraf, total 80-110 kata: (1) perjalanan datanya dan titik "
+        "baliknya, (2) penyebab dari fakta paket dan jalur pengaruhnya ke pendapatan, biaya, atau laba emiten ini, (3) "
+        "artinya untuk periode berikutnya: pembanding atau risiko yang perlu diperhatikan, tanpa ramalan. 'sumber' = "
+        "dokumen fakta yang dikutip, kosongkan bila tidak ada.")
+    pkg["aturan"].append(
+        "'cerita' (hasil): satu halaman yang merangkai makro, industri, dan laporan keuangan menjadi satu alur sebab-"
+        "akibat. 'judul' 6-12 kata. 'blok' tepat 4: Latar, Titik balik, Dampak ke kinerja, Yang perlu dicermati. Tiap "
+        "blok: 'angka' (satu angka kunci dari paket), 'keterangan' (maks. 6 kata), 'judul' (4-9 kata), 'isi' (60-90 "
+        "kata). Tiap blok menyambung blok sebelumnya; jangan mengulang isi halaman 1. 'sumber' = dokumen yang dikutip.")
+    pkg["aturan"].append(
+        "Gaya cerita: mulai dari temuan, bukan definisi. Satu paragraf satu gagasan. Setiap angka harus punya pembanding "
+        "dan arti. Bedakan fakta (ada di paket), mekanisme umum (boleh, tanpa angka baru), dan dugaan (dilarang). Bila "
+        "ada data yang bertentangan dengan cerita, tuliskan. Tanpa kata dramatis (meroket, anjlok, fantastis).")
+    pkg["format_hasil"]["grafik"] = {g[0]["id"]: {"judul": "...", "paragraf": ["...", "...", "..."], "sumber": "..."}}
+    pkg["format_hasil"]["cerita"] = {"judul": "...", "blok": [{"angka": "...", "keterangan": "...", "judul": "...",
+                                                               "isi": "..."}], "sumber": "..."}
 
 
 def teks_grafik(result: dict) -> list[tuple[str, str]]:
     g = result.get("grafik") or {}
-    return [(k, str(t)) for k, v in g.items() for t in ([v] if isinstance(v, str) else v or [])] if \
-        isinstance(g, dict) else []
+    if not isinstance(g, dict):
+        return []
+    return [(k, t) for k, v in g.items() for t in (lambda x: [x["judul"], *x["paragraf"]])(isi_grafik(v)) if t]
+
+
+def isi_grafik(v) -> dict:
+    """Teks satu grafik; bentuk lama (daftar paragraf) tetap diterima."""
+    d = v if isinstance(v, dict) else {"paragraf": v}
+    p = d.get("paragraf") or []
+    return {"judul": str(d.get("judul") or "").strip(), "sumber": str(d.get("sumber") or "").strip(),
+            "paragraf": [str(t) for t in ([p] if isinstance(p, str) else p) if str(t).strip()][:3]}
+
+
+def blok_cerita(result: dict) -> list[dict]:
+    c = result.get("cerita")
+    b = c.get("blok") if isinstance(c, dict) else None
+    return [{k: str(x.get(k) or "").strip() for k in ("angka", "keterangan", "judul", "isi")} for x in b or [] if
+            isinstance(x, dict)]
 
 
 def write_package(st, pkg: dict) -> bool:
@@ -416,8 +445,19 @@ def check(result: dict, pkg: dict) -> list[str]:
                 if not any(abs(a - v) <= tol(a) for a in allowed[kind]):
                     errs.append(f"halaman 2: angka {v:g} tidak ada di data (\"{txt[:60]}...\")")
     ada = {g["id"] for g in pkg.get("grafik") or []}
-    for gid, txt in teks_grafik(result):
-        if ada and gid not in ada:
+    cerita = blok_cerita(result)
+    if cerita and (len(cerita) != 4 or any(not all(b.values()) for b in cerita)):
+        errs.append("cerita: harus 4 blok lengkap (angka, keterangan, judul, isi)")
+    for i, b in enumerate(cerita, 1):
+        if len(b["isi"].split()) > 105:
+            errs.append(f"cerita blok {i}: {len(b['isi'].split())} kata, maksimal 105")
+    for gid, v in (result.get("grafik") or {}).items() if isinstance(result.get("grafik"), dict) else ():
+        n = sum(len(t.split()) for t in isi_grafik(v)["paragraf"])
+        if n > 130:
+            errs.append(f"grafik {gid}: {n} kata, maksimal 130")
+    for gid, txt in teks_grafik(result) + [(f"cerita blok {i}", " | ".join(b.values())) for i, b in enumerate(cerita, 1)] + \
+            ([("cerita", str(result["cerita"].get("judul") or ""))] if cerita else []):
+        if ada and gid not in ada and not gid.startswith("cerita"):
             continue                                       # grafik yang tidak dipakai lagi: teksnya diabaikan
         if BANNED.search(txt):
             errs.append(f"grafik {gid}: kata terlarang '{BANNED.search(txt).group(0)}'")

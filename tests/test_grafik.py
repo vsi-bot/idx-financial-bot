@@ -98,7 +98,7 @@ def test_gambar():
         for s in x["gambar"]["seri"]:
             v = [y for y in s["nilai"] if y is not None]
             assert s["warna"] in warna
-            if not x.get("tumpuk"):
+            if not x.get("tumpuk") and "gaya" in x["gambar"]:
                 for y in (max(v), min(v), v[-1]):
                     assert f">{figur.f(y, s['desimal'])}<" in t, (x["id"], y)
 
@@ -124,6 +124,30 @@ def test_deret_panjang_wajib_cocok():
     x = {**f, "judul": "Uji, 4Q24–3Q26 (%)", "hitung": []}
     gambar.keuangan(x, P, lambda ps: [[0.0] * len(ps) for _ in x["seri"]])
     assert len(x["gambar"]["x"]) == len(x["label"])
+
+
+def test_cerita_dan_teks_grafik():
+    figs = [{**x, "no": i} for i, x in enumerate(figur.keuangan(data_uji(), P), 1)]
+    pkg = {"pembagi": 1e9, "grafik": figur.paket(figs), "tabel": [], "tiga_laporan": []}
+    res = {"judul_en": "Sales Growth Holds Despite Quarterly Loss", "id": {"poin": [{"judul": "A", "isi": "B"}]}}
+    b = {"angka": "40,0%", "keterangan": "margin laba kotor", "judul": "Latar", "isi": "Margin laba kotor 40,0% pada 3Q26."}
+    ok = {**res, "cerita": {"judul": "Uji", "blok": [b] * 4},
+          "grafik": {"margin": {"judul": "Margin Bertahan di 40,0%", "paragraf": ["Satu.", "Dua."], "sumber": "X"}}}
+    assert duet.check(ok, pkg) == []
+    assert any("4 blok" in e for e in duet.check({**ok, "cerita": {"judul": "Uji", "blok": [b] * 3}}, pkg))
+    salah = {**b, "angka": "71,3%"}
+    assert any("71.3" in e for e in duet.check({**ok, "cerita": {"judul": "Uji", "blok": [b] * 3 + [salah]}}, pkg))
+    assert any("maksimal 130" in e for e in duet.check({**ok, "grafik": {"margin": {"paragraf": ["kata " * 140]}}}, pkg))
+    assert duet.isi_grafik(["a", "b"]) == {"judul": "", "sumber": "", "paragraf": ["a", "b"]}          # bentuk lama
+
+
+def test_kepala_dan_alur():
+    from bot3_narrator import gambar
+    f = {x["id"]: x for x in figur.keuangan(data_uji(), P)}
+    assert gambar.kepala(f["pendapatan_laba"]) == "Pendapatan 3Q26 Tertinggi Sejak 1Q24"
+    assert gambar.nilai_teks(5729.6, "Rp miliar", 0) == "Rp5,73 triliun" and gambar.nilai_teks(-857.4, "Rp miliar", 0) == "negatif Rp857 miliar"
+    assert gambar.nilai_teks(40050, "US$/ton", 0) == "US$40.050 per ton"
+    assert gambar._ubah(5, -3, False) is None and gambar._ubah(43.4, 25.9, True)[0] == "+1.750 bps"
 
 
 def test_data_janggal():

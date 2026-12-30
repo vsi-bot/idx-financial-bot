@@ -38,11 +38,11 @@
     let a = Math.min(...nilai), b = Math.max(...nilai);
     if (nol) { a = Math.min(a, 0); b = Math.max(b, 0); }
     if (a === b) { const d = Math.abs(a) * 0.05 || 1; a -= d; b += d; }
-    const s = langkah(a, b, Math.max(2, Math.min(5, Math.round(tinggi / 34))));
     const ra = (b - a) / Math.max(20, tinggi - ruangAtas - ruangBawah);
     let lo = a - ruangBawah * ra, hi = b + ruangAtas * ra;
     if (nol && a === 0) lo = 0;
     if (nol && b === 0) hi = 0;
+    const s = langkah(lo, hi, Math.max(2, Math.min(5, Math.round(tinggi / 30))));
     const tik = [];
     for (let t = Math.ceil(lo / s - 1e-9) * s; t <= hi + 1e-9 * s; t += s) tik.push(+t.toPrecision(12));
     return { lo, hi, tik, s };
@@ -64,7 +64,17 @@
     const jadi = [], titik = lab.filter(q => q.titik).map(q => [q.x, q.y, q.seri]);
     const jarak = (x, y, w, h, px, py) => Math.hypot(Math.max(x - px, 0, px - x - w), Math.max(y - py, 0, py - y - h));
     const luar = q => q.titik && q.prio >= 10 ? [10, q.arah === 'bawah' ? -q.y : q.y] : [q.prio, 0];   // ekstrem paling luar ditempatkan dulu
+    // label terbaru di ujung kanan ditumpuk menurut tinggi garisnya, jadi urutannya tidak pernah tertukar
+    const kanan = lab.filter(q => q.arah === 'kanan').sort((a, b) => a.y - b.y);
+    if (kanan.length > 1) {
+      kanan.forEach(q => { q.ujung = q.y - q.h / 2; });
+      for (let k = 0; k < 40; k++) for (let i = 1; i < kanan.length; i++) { const a = kanan[i - 1], b = kanan[i], t = a.ujung + a.h + 1 - b.ujung; if (t > 0) { a.ujung -= t / 2; b.ujung += t / 2; } }
+      const turun = Math.max(0, batas.y0 - kanan[0].ujung), naik = Math.max(0, kanan[kanan.length - 1].ujung + kanan[kanan.length - 1].h - batas.y1);
+      kanan.forEach(q => { q.ujung += turun - naik; });
+    }
     lab.sort((a, b) => luar(a)[0] - luar(b)[0] || (a.arah === b.arah ? luar(a)[1] - luar(b)[1] : a.prio - b.prio)).forEach(L => {
+      if (L.tetap) { Object.assign(L, { bx: L.x - L.w / 2, by: L.arah === 'bawah' ? L.y + L.jarak : L.y - L.jarak - L.h, skor: 0 }); jadi.push(L); return; }
+      if (L.ujung != null) { Object.assign(L, { bx: Math.min(batas.x1 - L.w, L.x + L.jarak + 1), by: L.ujung, skor: 0 }); jadi.push(L); return; }
       const w = L.w, h = L.h, d = L.jarak, c = [];
       const atas = L.arah !== 'bawah', y0 = atas ? L.y - d - h : L.y + d, tanda = atas ? -1 : 1;
       if (L.arah === 'kanan') [0, -1, 1, -1.6, 1.6, -2.3, 2.3, -3, 3].forEach(k => c.push([L.x + d + 1, L.y - h / 2 + k * h * 0.62]));
@@ -106,6 +116,11 @@
     return bawah ? `M${x} ${y}h${w}v${h - r}q0 ${r} ${-r} ${r}h${-(w - 2 * r)}q${-r} 0 ${-r} ${-r}z`
       : `M${x} ${y + h}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`;
   }
+  function pudar(c, k) {                         // campur warna dengan putih: periode lama dibuat lebih muda
+    const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+    return '#' + v.map(q => Math.round(q + (255 - q) * k).toString(16).padStart(2, '0')).join('');
+  }
+  let noGradien = 0;
   const teks = (x, y, t, o = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${o.px || 9}" fill="${o.w || T.teks2}"${o.b ? ' font-weight="600"' : ''}${o.a ? ` text-anchor="${o.a}"` : ''}>${esc(t)}</text>`;
   const bungkus = (W, H, isi, judul) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="VSI, 'Segoe UI', sans-serif" role="img" aria-label="${esc(judul)}">${isi}</svg>`;
 
@@ -124,7 +139,7 @@
 
   /* ---------- grafik berdasar waktu: garis, tangga, area, batang, tumpuk, gabungan ---------- */
   function waktu(sp, W, H) {
-    const bhs = sp.bahasa, f = sp.freq, n = sp.x.length;
+    const bhs = sp.bahasa, f = sp.freq, n = sp.x.length, cerita = sp.gaya === 'cerita';
     const seri = sp.seri.map((s, i) => ({ ...s, warna: s.warna || T.seri[i % T.seri.length], jenis: s.jenis || sp.jenis, satuan: s.satuan || '', des: s.desimal ?? desimal(s.nilai, s.satuan) }));
     const tumpuk = sp.jenis === 'tumpuk', units = [...new Set(seri.map(s => s.satuan))];
     const adaBatang = s => s.jenis === 'batang' || s.jenis === 'tumpuk';
@@ -133,13 +148,16 @@
     // Satuan berbeda tidak pernah memakai dua sumbu di satu bidang: dipecah menjadi panel bertumpuk, sumbu waktu sama.
     const panel = rinci ? seri.map(s => ({ u: s.satuan, s: [s] })) : units.map(u => ({ u, s: seri.filter(s => s.satuan === u) })).sort((a, b) => a.s.some(adaBatang) - b.s.some(adaBatang));
     let y = 0, o = '';
-    const lg = legenda(seri.length > 1 ? seri.map(s => ({ nama: s.nama + (units.length > 1 && s.satuan && !s.nama.includes('(') ? ` (${s.satuan})` : ''), warna: s.warna, bentuk: adaBatang(s) ? 'kotak' : 'garis' })) : [], W, 0, 9);
+    const judulPanel = cerita && rinci;            // nama seri jadi judul panel, legenda tidak perlu
+    const lg = legenda(seri.length > 1 && !judulPanel ? seri.map(s => ({ nama: s.nama + (units.length > 1 && s.satuan && !s.nama.includes('(') ? ` (${s.satuan})` : ''), warna: s.warna, bentuk: adaBatang(s) ? 'kotak' : 'garis' })) : [], W, 0, 9);
     o += lg.o; y = lg.tinggi + 5;
+    if (cerita && !judulPanel) { const inf = seri.filter(s => s.info), pakai = seri.length > 1 ? seri.reduce((a, s) => a + lebar(s.nama, 9) + 30, 0) : 0; if (inf.length && pakai + lebar(inf[0].info, 9.5, 1) > W) { /* legenda butuh tempatnya */ } else if (inf.length === 1 || (inf.length && seri.length === 1)) { o += teks(W, 9, inf[0].info, { px: 9.5, b: 1, w: inf[0].warna, a: 'end' }); y = Math.max(y, 18); } }
     const bawah = f ? 16 : 27, celah = 12, tot = H - y - bawah - celah * (panel.length - 1);
     const bobot = p => p.s.some(adaBatang) ? 0.58 : 0.42, jb = panel.reduce((a, p) => a + bobot(p), 0);
     panel.forEach(p => { p.h = tot * bobot(p) / jb; });
     let kiri = 0, kanan = 12;
     panel.forEach(p => {
+      if (judulPanel) { p.yj = y + 7; p.h -= 15; y += 15; }
       p.y0 = y; y += p.h + celah;
       p.tumpuk = tumpuk && p.s.length > 1;
       p.des = Math.max(...p.s.map(s => s.desimal ?? desimal(s.nilai, s.satuan)));
@@ -166,11 +184,23 @@
       p.sk.tik.forEach(t => { const yy = py(t); if (sp.kisi !== false || (Math.abs(t) < 1e-9 && p.nol)) o += `<path d="M${x0} ${yy.toFixed(1)}H${x1.toFixed(1)}" stroke="${Math.abs(t) < 1e-9 && p.nol ? T.sumbu : T.kisi}" stroke-width="${Math.abs(t) < 1e-9 && p.nol ? 0.9 : 0.7}"/>`; o += teks(x0 - 6, yy + 3, angka(t, p.desTik, bhs), { a: 'end' }); });
       const kotak = [], garis = [], lab = [];
       const bt = p.s.filter(adaBatang), sisa = p.s.filter(s => !adaBatang(s));
-      const tambahLab = (s, nilai, arahB, prio) => (f ? titikPenting(nilai) : nilai.map((v, i) => ({ i, j: ['nilai'] })).filter(t => nilai[t.i] != null)).forEach(t => {
+      const titikLabel = (nilai, arahB, s) => {
+        const semua = nilai.map((v, i) => ({ i, j: ['nilai'] })).filter(t => nilai[t.i] != null);
+        if (!f) return semua;
+        const penting = titikPenting(nilai), lb = arahB && cerita ? Math.max(...semua.map(t => lebar(angka(nilai[t.i], s.des ?? p.des, bhs), 9.5, 1))) : 1e9;
+        const tambah = (l, j) => l.forEach(i => { if (nilai[i] != null && !penting.some(q => q.i === i)) penting.push({ i, j: [j] }); });
+        const kecilkan = Math.min(1, (arahB?.w - 2) / lb);
+        if (kecilkan >= 0.76) { s.px = 9.5 * kecilkan; tambah(semua.map(t => t.i), 'nilai'); }
+        else if (cerita && s.tambahan) tambah(s.tambahan, 'tambahan');
+        return penting;
+      };
+      const tambahLab = (s, nilai, arahB, prio) => titikLabel(nilai, arahB, s).forEach(t => {
         const v = nilai[t.i], v1 = angka(v, s.des ?? p.des, bhs), baru = t.j[0] === 'terbaru', pakaiP = !arahB;
-        const L = { x: arahB ? arahB.x(t.i) : px(t.i), y: arahB ? arahB.y(v) : py(v), t: v1, t2: pakaiP ? periode(sp.x[t.i], f, bhs) : '', b: baru, warna: s.warna, jenis: t.j, i: t.i, seri: s.nama, titik: !arahB,
-          prio: (baru ? 0 : 10) + prio, jarak: arahB ? 2.5 : 5, arah: arahB ? (v < 0 ? 'bawah' : 'atas') : baru ? 'kanan' : t.j.includes('tertinggi') ? 'atas' : 'bawah' };
-        L.w = Math.max(lebar(v1, baru ? 10.5 : 9.5, 1), L.t2 ? lebar(L.t2, 8) : 0); L.h = (baru ? 11 : 10) + (L.t2 ? 8.5 : 0);
+        const L = { x: arahB ? arahB.x(t.i) : px(t.i), y: arahB ? arahB.y(v) : py(v), t: v1, t2: pakaiP ? periode(sp.x[t.i], f, bhs) : '', b: baru, warna: s.warna, jenis: t.j, i: t.i, seri: s.nama, titik: !arahB, kecil: t.j[0] === 'tambahan' || t.j[0] === 'nilai',
+          prio: (baru ? 0 : t.j[0] === 'tambahan' || t.j[0] === 'nilai' ? 20 : 10) + prio, jarak: arahB ? 2.5 : 5, arah: arahB ? (v < 0 ? 'bawah' : 'atas') : baru ? 'kanan' : t.j.includes('tertinggi') ? 'atas' : 'bawah' };
+        if (L.kecil && !arahB) { const a = nilai[t.i - 1], b = nilai[t.i + 1]; L.arah = a != null && b != null && v < (a + b) / 2 ? 'bawah' : 'atas'; }
+        L.px = s.px || (baru ? 10.5 : 9.5); L.tetap = !!s.px;
+        L.w = Math.max(lebar(v1, L.px, 1), L.t2 ? lebar(L.t2, 8) : 0); L.h = (baru ? 11 : 10) + (L.t2 ? 8.5 : 0);
         lab.push(L);
       });
       if (bt.length) {
@@ -178,15 +208,16 @@
         if (p.tumpuk) {
           sp.x.forEach((_, i) => { let a = 0, b = 0; const ada = bt.filter(s => s.nilai[i]); ada.forEach((s, q) => { const v = s.nilai[i], d = v > 0 ? a : b, y1 = py(d + v), y2 = py(d), t = Math.min(y1, y2), h = Math.abs(y2 - y1), akhir = q === ada.length - 1; if (v > 0) a += v; else b += v;
             const g = Math.min(1.2, h / 3); o += akhir ? `<path d="${batang(px(i) - w1 / 2, t, w1, Math.max(0.3, h - g), v < 0)}" fill="${s.warna}"/>` : `<rect x="${(px(i) - w1 / 2).toFixed(1)}" y="${t.toFixed(1)}" width="${w1.toFixed(1)}" height="${Math.max(0.3, h - (q ? g : 0)).toFixed(1)}" fill="${s.warna}"/>`; kotak.push({ x: px(i) - w1 / 2, y: t, w: w1, h }); }); });
-          tambahLab({ nama: 'Total', warna: T.teks }, p.total, { x: px, y: py }, 0);
+          tambahLab({ nama: 'Total', warna: T.teks, tambahan: sp.seri[0].tambahan }, p.total, { x: px, y: py, w: bw }, 0);
         } else bt.forEach((s, q) => {
           const bx = i => px(i) - isi / 2 + q * (isi / k) + (isi / k - w1) / 2;
-          s.nilai.forEach((v, i) => { if (v == null) return; const a = py(v), b = py(0), t = Math.min(a, b), h = Math.abs(a - b); o += `<path d="${batang(+bx(i).toFixed(2), +t.toFixed(2), +w1.toFixed(2), +h.toFixed(2), v < 0)}" fill="${s.warna}"/>`; kotak.push({ x: bx(i), y: t, w: w1, h }); });
-          tambahLab(s, s.nilai, { x: i => bx(i) + w1 / 2, y: py }, q);
+          s.nilai.forEach((v, i) => { if (v == null) return; const a = py(v), b = py(0), t = Math.min(a, b), h = Math.abs(a - b); o += `<path d="${batang(+bx(i).toFixed(2), +t.toFixed(2), +w1.toFixed(2), +h.toFixed(2), v < 0)}" fill="${cerita && f && sp.x[i].slice(0, 4) !== sp.x[n - 1].slice(0, 4) ? pudar(s.warna, 0.6) : s.warna}"/>`; kotak.push({ x: bx(i), y: t, w: w1, h }); });
+          tambahLab(s, s.nilai, { x: i => bx(i) + w1 / 2, y: py, w: isi / k + (k > 1 ? 0 : bw - isi) }, q);
         });
       }
       const acuan = (sp.acuan || []).filter(a => (a.satuan || units[0]) === p.u);
       acuan.forEach(a => { const yy = py(a.nilai); o += `<path d="M${x0} ${yy.toFixed(1)}H${x1.toFixed(1)}" stroke="${T.teks2}" stroke-width="1.1" stroke-dasharray="5 3"/>`; });
+      if (judulPanel) { const q = p.s[0]; o += `<rect x="0" y="${p.yj - 7.5}" width="3" height="10" rx="1" fill="${q.warna}"/>` + teks(8, p.yj, q.nama, { px: 10.5, b: 1, w: T.teks }) + (q.info ? teks(W, p.yj, q.info, { px: 9.5, b: 1, w: q.warna, a: 'end' }) : ''); }
       sisa.slice().reverse().forEach(s => {
         const pts = s.nilai.map((v, i) => v == null ? null : [px(i), py(v)]);
         let d = '', buka = false, seg = [], semua = [];
@@ -197,7 +228,10 @@
         });
         if (seg.length) semua.push(seg);
         if (s.jenis === 'area') semua.forEach(g => { o += `<path d="M${g[0][0].toFixed(1)} ${py(0).toFixed(1)}L${g.map(q => q.map(z => z.toFixed(1)).join(' ')).join('L')}L${g[g.length - 1][0].toFixed(1)} ${py(0).toFixed(1)}z" fill="${s.warna}" fill-opacity="0.12"/>`; });
-        o += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f === 'H' ? 0 : 3.2}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${s.warna}" stroke-width="${f === 'H' ? 1.4 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+        if (cerita && sisa.length === 1 && s.jenis === 'garis') semua.filter(g => g.length > 1).forEach(g => {   // gradasi tipis di bawah garis tunggal
+          const id = 'g' + (++noGradien), dasar = (p.y0 + p.h).toFixed(1);
+          o += `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.warna}" stop-opacity=".30"/><stop offset="1" stop-color="${s.warna}" stop-opacity=".02"/></linearGradient></defs><path d="M${g[0][0].toFixed(1)} ${dasar}L${g.map(q => q.map(z => z.toFixed(1)).join(' ')).join('L')}L${g[g.length - 1][0].toFixed(1)} ${dasar}z" fill="url(#${id})"/>`; });
+        o += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${f === 'H' ? 0 : 3.2}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${s.warna}" stroke-width="${f === 'H' ? (cerita ? 1.7 : 1.4) : cerita ? 2.4 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
         semua.filter(g => g.length === 1).forEach(g => { o += `<circle cx="${g[0][0]}" cy="${g[0][1]}" r="2" fill="${s.warna}"/>`; });
         semua.forEach(g => garis.push(rapat(g)));
       });
@@ -209,13 +243,14 @@
         if (b) o += `<text x="${b.x.toFixed(1)}" y="${(b.y + 8.5).toFixed(1)}" font-size="8.5" fill="${T.teks2}" stroke="#fff" stroke-width="2.6" paint-order="stroke">${esc(t)}</text>`;
       });
       lab.forEach(L => {
-        if (L.skor >= 900) { dibuang++; label.push({ ...ringkas(L), dibuang: true }); return; }
+        if (L.kecil && L.titik && L.skor > 60) return;
+        if (L.skor >= 900) { if (L.kecil) return; dibuang++; label.push({ ...ringkas(L), dibuang: true }); return; }
         const cx = L.bx + L.w / 2, dekatY = L.by > L.y ? L.by : L.by + L.h < L.y ? L.by + L.h : L.y, dekatX = Math.max(L.bx, Math.min(L.bx + L.w, L.x));
         if (Math.hypot(dekatX - L.x, dekatY - L.y) > 11) o += `<path d="M${L.x.toFixed(1)} ${L.y.toFixed(1)}L${dekatX.toFixed(1)} ${dekatY.toFixed(1)}" stroke="${T.sumbu}" stroke-width="0.7"/>`;
-        if (L.titik) o += `<circle cx="${L.x.toFixed(1)}" cy="${L.y.toFixed(1)}" r="${L.b ? 3.4 : 2.8}" fill="${L.warna}" stroke="#fff" stroke-width="1.3"/>`;
+        if (L.titik) o += `<circle cx="${L.x.toFixed(1)}" cy="${L.y.toFixed(1)}" r="${L.b ? 3.6 : L.kecil ? 2.2 : 2.8}" fill="${L.warna}" stroke="#fff" stroke-width="1.3"/>`;
         const rata = L.arah === 'kanan' && L.bx >= L.x ? { x: L.bx, a: 'start' } : { x: cx, a: 'middle' };
         const halo = 'stroke="#fff" stroke-width="2.6" paint-order="stroke" stroke-linejoin="round"';
-        o += `<text x="${rata.x.toFixed(1)}" y="${(L.by + (L.b ? 9.5 : 8.5)).toFixed(1)}" font-size="${L.b ? 10.5 : 9.5}" font-weight="600" fill="${T.teks}" text-anchor="${rata.a}" ${halo}>${esc(L.t)}</text>`;
+        o += `<text x="${rata.x.toFixed(1)}" y="${(L.by + (L.b ? 9.5 : 8.5)).toFixed(1)}" font-size="${L.px.toFixed(1)}" font-weight="600" fill="${T.teks}" text-anchor="${rata.a}" ${halo}>${esc(L.t)}</text>`;
         if (L.t2) o += `<text x="${rata.x.toFixed(1)}" y="${(L.by + L.h - 1).toFixed(1)}" font-size="8" fill="${T.teks2}" text-anchor="${rata.a}" ${halo}>${esc(L.t2)}</text>`;
         label.push(ringkas(L));
       });

@@ -287,6 +287,7 @@ def makro_industri(st, kode, P) -> list[dict]:
         try:
             fig = BUAT[k["tampil"]](k, seri, P, semua=semua)
             if fig:
+                fig["sebut"] = k.get("nama")
                 gambar.indikator(fig, k, seri, semua)
                 if aneh:
                     fig["sumber"] += f" Tidak ditampilkan karena datanya janggal di sumber: {', '.join(map(_nm, aneh))}."
@@ -702,6 +703,8 @@ def susun(st, data, P) -> list[dict]:
             log.warning("%s %s: grafik %s gagal: %s", data["ticker"], P.label, nama, e, exc_info=True)
     for i, x in enumerate(out, 1):
         x["no"] = i
+        x["kepala"], a = gambar.kepala(x), gambar.alur(x)
+        x["teks"] = ([a] if a else []) + x["teks"]
     return out
 
 
@@ -711,4 +714,4 @@ def paket(figs) -> list[dict]:
     return [{"id": x["id"], "bagian": BAGIAN[x["bagian"]], "judul": x["judul"], "label": x["label"],
              "jenis_nilai": x["jenis_nilai"], **({"pembagi": x["pembagi"]} if x.get("pembagi") else {}),
              "seri": {s["nama"]: [None if v is None else round(v, 2 if abs(v) >= 100 else 4) for v in s["nilai"]] for s in x["seri"]},
-             "hitung": x["hitung"], "teks_bot": x["teks"]} for x in figs]
+             "hitung": x["hitung"], "judul_bot": x.get("kepala", ""), "teks_bot": x["teks"]} for x in figs]

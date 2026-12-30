@@ -572,7 +572,6 @@ table.t tr.grp td{{font-weight:700;padding-top:1.6mm;border-bottom:.5pt solid #7
 .blk{{height:105.5mm;overflow:hidden}}
 .cap{{border-top:.75pt solid #000;border-bottom:.75pt solid #000;font-size:9pt;line-height:5.4mm;padding:0 1mm;margin-bottom:1.5mm;white-space:nowrap}}
 .cap b{{display:inline-block;width:17mm}}
-.blk svg{{width:112mm;height:52mm;display:block;margin:0 auto;font-family:SL}}
 .flow .blk .src{{text-align:center;font-size:7pt;margin:.6mm 0 1.6mm}}
 .flow .blk p{{font-size:1em;margin:0 0 1.3mm}}
 .note{{font-size:6.5pt;color:#404040;line-height:1.35;margin:0 0 4mm}}
@@ -713,6 +712,7 @@ def page2(nar, company, kode, img, n, kiri=""):
 
 def pages_grafik(figs, img, n) -> list[str]:
     """Dua grafik per halaman; bagian berikutnya menyambung di halaman yang sama bila jumlahnya ganjil."""
+    from bot3_narrator import gambar
     from bot3_narrator.figur import BAGIAN
     out = []
     for i in range(0, len(figs), 2):
@@ -721,7 +721,7 @@ def pages_grafik(figs, img, n) -> list[str]:
         judul = "Tinjauan Makro Ekonomi dan Industri" if nama == [BAGIAN["makro"], BAGIAN["industri"]] else \
             " dan ".join(nama)
         isi = "".join(
-            f'<div class="blk"><div class="cap"><b>Figure {x["no"]}.</b>{html.escape(x["judul"])}</div>{x["svg"]}'
+            f'<div class="blk"><div class="cap"><b>Figure {x["no"]}.</b>{html.escape(x["judul"])}</div>{gambar.kotak(x["no"] - 1)}'
             f'<div class="src">{html.escape(x["sumber"])}</div>' + "".join(f"<p>{R._md(t)}</p>" for t in x["teks"])
             + "</div>" for x in dua)
         out.append(f'<div class="page">{_chrome(n + len(out), img)}{_bar(judul)}<div class="abs flow" '
@@ -730,6 +730,7 @@ def pages_grafik(figs, img, n) -> list[str]:
 
 
 def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
+    from bot3_narrator import gambar
     figs = nar.get("grafik") or []
     img = _imgs()
     kode = data["ticker"]
@@ -799,7 +800,8 @@ def build_html(st, data, P, table, info, nar, logo_path, fs, cap, issues):
             pages.append(f'<div class="page">{_chrome(n, img)}{_bar(f"Financial Statements – {company} ({kode})")}'
                          f'<div class="abs flow">{c}</div></div>')
     return (f'<!doctype html><html lang="id"><head><meta charset="utf-8"><title>{kode} {P.cum_label}</title>'
-            f"<style>{css()}</style></head><body>{''.join(pages)}</body></html>")
+            f"<style>{css()}{gambar.css() if figs else ''}</style></head><body>{''.join(pages)}"
+            f"{gambar.skrip(figs) if figs else ''}</body></html>")
 
 
 # ------------------------------------------------------------------ render + QA tata letak (C21)
@@ -848,9 +850,14 @@ def render(html_text: str, out: Path) -> dict:
         pg = b.new_page()
         pg.goto(tmp.resolve().as_uri())
         pg.wait_for_timeout(300)
+        isu = []
+        if 'id="grafik"' in html_text:                    # grafik digambar mesin.js sebelum tata letak diperiksa
+            pg.wait_for_function("window.GRAFIK !== undefined", timeout=60000)
+            isu = pg.evaluate("window.GRAFIK")
         qa = pg.evaluate(FIT_QA % {"min_fs": S("min_body_pt", 8.2)})
         pg.pdf(path=str(body_pdf), width=f"{PW}mm", height=f"{PH}mm", print_background=True, prefer_css_page_size=True)
         b.close()
+    qa["issues"] = qa.get("issues", []) + [{"hal": "grafik", "jenis": "gambar", "teks": x} for x in isu]
     w = PdfWriter()
     for page in PdfReader(str(body_pdf)).pages:
         w.add_page(page)
@@ -874,7 +881,7 @@ def layout(st, data, P, table, info, nar, logo, fs, cap, pdf):
             k = qa["fit"] if not nar.get("split") else min(nar["split"] - 1, qa["fit"])
             nar["split"] = max(1, k)
             continue
-        over = [x for x in qa.get("issues", []) if x.get("jenis") == "melebihi" and x.get("hal", 0) > 1]
+        over = [x for x in qa.get("issues", []) if x.get("jenis") == "melebihi" and x["hal"] > 1]
         if not over:
             break
         cap -= 4

@@ -1,20 +1,23 @@
 """Grafik laporan: Tinjauan Makro Ekonomi, Tinjauan Industri, dan Analisis Keuangan.
 
 - Datanya dari core/indikator.py (makro & industri) dan gudang data emiten (keuangan 8 kuartal); tidak ada angka lain.
-- Gaya: nuansa merah Victoria Sekuritas, tanpa garis kisi, tanpa warna latar, tanpa garis tepi.
+- Gambarnya dibuat mesin chart-bot (gambar.py): kuartalan sejak 1Q22, bulanan/harian sejak Jan 2024, label hanya
+  tertinggi, terendah, dan terbaru; nuansa merah, tanpa garis kisi, tanpa warna latar, tanpa garis tepi.
+- `label`/`seri` di bawah adalah rentang pendek (8 kuartal / 13 bulan) untuk teks, paket Duet, dan pemeriksa angka.
 - Teks tiap grafik ditulis Claude Duet (`grafik` di hasil Duet, diperiksa duet.check). Bila belum ada, dipakai teks
   dari angka grafiknya sendiri (`teks`), tanpa alasan yang tidak ada di data.
 
 Satu grafik = dict: id, bagian (makro|industri|keuangan), judul, sumber, label (sumbu x), seri [{nama, nilai, warna,
-tipe}], satuan, desimal, jenis_nilai (pct|num|amt|mult), hitung [[keterangan, nilai, jenis]], teks [paragraf], svg.
+tipe}], satuan, desimal, jenis_nilai (pct|num|amt|mult), hitung [[keterangan, nilai, jenis]], teks [paragraf], gambar (spec mesin.js).
 """
-import html
 import logging
 import math
 import re
 from datetime import date, timedelta
 
 from core import config as cfg
+from bot3_narrator import gambar
+from bot3_narrator.gambar import AWAL_BULAN
 from core import indikator as I
 from core.fmt import unit_info
 
@@ -22,7 +25,6 @@ log = logging.getLogger(__name__)
 MERAH, MUDA, TUA, PUDAR = "#C00000", "#EE8484", "#5A0A10", "#F7C4C4"
 WARNA = [MERAH, MUDA, TUA, PUDAR]
 ABU, SUMBU = "#404040", "#A6A6A6"
-W, H = 1120, 520
 BAGIAN = {"makro": "Tinjauan Makro Ekonomi", "industri": "Tinjauan Industri", "keuangan": "Analisis Keuangan"}
 BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"]
 BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
@@ -56,20 +58,7 @@ def _lazim(v, b) -> bool:
     return None not in (v, b) and v > 0 and b > 0 and v / b <= 4
 
 
-# ------------------------------------------------------------------ gambar SVG
-def _tx(x, y, s, a="middle", sz=23, w=300, c="#000", halo=False):
-    h = ' stroke="#fff" stroke-width="5" stroke-linejoin="round" paint-order="stroke"' if halo else ""
-    return (f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{a}" font-size="{sz}" font-weight="{w}" fill="{c}"{h}>'
-            f"{html.escape(str(s))}</text>")
-
-
-def _bar(x, w, y0, y1, c):
-    r = min(6, abs(y1 - y0), w / 2)
-    s = -1 if y1 < y0 else 1
-    return (f'<path d="M{x:.1f},{y0:.1f}V{y1 - s * r:.1f}Q{x:.1f},{y1:.1f} {x + r:.1f},{y1:.1f}H{x + w - r:.1f}'
-            f'Q{x + w:.1f},{y1:.1f} {x + w:.1f},{y1 - s * r:.1f}V{y0:.1f}Z" fill="{c}"/>')
-
-
+# ------------------------------------------------------------------ sumbu (sheet Grafik di Excel)
 def _sumbu(vals, zero, n=5):
     v = [x for x in vals if x is not None]
     lo, hi = min(v), max(v)
@@ -83,156 +72,6 @@ def _sumbu(vals, zero, n=5):
         bawah = max(bawah, 0)
     atas = max(math.ceil(hi / st + .18) * st, 0) if hi > 0 or not zero else 0
     return bawah, atas, st
-
-
-def _baris(s, n=15):
-    """Label sumbu x yang panjang dipecah paling banyak dua baris."""
-    if len(s) <= n:
-        return [s]
-    out = [""]
-    for w in s.split():
-        if out[-1] and len(out[-1]) + len(w) + 1 > n and len(out) < 2:
-            out.append("")
-        out[-1] = (out[-1] + " " + w).strip()
-    return [x if len(x) <= n + 5 else x[:n + 3].rstrip() + "…" for x in out]
-
-
-def _label_garis(series, lo, hi):
-    """Posisi label garis: di atas bila garis itu tertinggi di titik tersebut, di bawah bila terendah; label garis
-    tengah tampil hanya bila jaraknya cukup ke dua garis lain."""
-    pos, r = {}, hi - lo
-    for i in range(len(series[0]["nilai"])):
-        ada = sorted([(s["nilai"][i], j) for j, s in enumerate(series) if s["nilai"][i] is not None], reverse=True)
-        for k, (v, j) in enumerate(ada):
-            if k == 0:
-                pos[j, i] = -17
-            elif k == len(ada) - 1:
-                pos[j, i] = 36
-                if v - lo < .09 * r:                      # dekat sumbu: label dipindah ke atas, label garis tengah dilepas
-                    pos[j, i] = -17
-                    if len(ada) > 2:
-                        pos.pop((ada[k - 1][1], i), None)
-            elif ada[k - 1][0] - v > .13 * r and v - ada[k + 1][0] > .035 * r:
-                pos[j, i] = -17
-    return pos
-
-
-def _plot(fig, series, box=(0, 0, W, H), judul=None, sz=23, dec=None):
-    bx, by, bw, bh = box
-    dec = fig["desimal"] if dec is None else dec
-    legend = judul is None and len(series) > 1
-    label = fig["label"]
-    stack = fig.get("tumpuk")
-    garis = [s for s in series if s.get("tipe") in ("garis", "tangga")]
-    cols = [s for s in series if s not in garis]
-    vals = [sum(x or 0 for x in c) for c in zip(*[s["nilai"] for s in cols])] if stack else \
-        [x for s in series for x in s["nilai"]]
-    lo, hi, st = _sumbu(vals, not fig.get("sumbu_bebas"))
-    td = 0 if st == int(st) else 1 if round(st * 10, 6) == round(st * 10) else 2
-    rows, x = [[]], 0                                         # legenda, dilipat bila tidak muat satu baris
-    if legend:
-        for s in series:
-            w = 32 + len(s["nama"]) * 12.2 + 34
-            if x + w > bw - 94 and rows[-1]:
-                rows.append([])
-                x = 0
-            rows[-1].append((x, s))
-            x += w
-    two = max(len(_baris(str(x))) for x in label) > 1
-    L, R = bx + 82, bx + bw - 12
-    T = by + (26 + 32 * len(rows) if legend else 58 if judul else 26)
-    B = by + bh - (66 if two else 42)
-    n, cw = len(label), (R - L) / len(label)
-    o = []
-    if lo == hi:
-        hi = lo + 1
-
-    def Y(v):
-        return B - (v - lo) / (hi - lo) * (B - T)
-    if judul:
-        o.append(_tx(L, by + 24, judul, "start", 25, 700))
-    k, v = 0, lo
-    while v <= hi + 1e-9 * max(1, abs(hi)):
-        o.append(_tx(L - 10, Y(v) + 8, f(v, td), "end", sz, 300, ABU))
-        k += 1
-        v = lo + k * st
-    nol = Y(0) if lo < 0 < hi else B
-    o.append(f'<line x1="{L}" x2="{R}" y1="{nol:.1f}" y2="{nol:.1f}" stroke="{SUMBU}" stroke-width="1.5"/>')
-    for i, l in enumerate(label):
-        for j, t in enumerate(_baris(str(l))):
-            o.append(_tx(L + cw * (i + .5), B + 31 + 24 * j, t, "middle", sz if not two else 21, 300, ABU))
-    if stack:
-        for i in range(n):
-            acc, w = 0, cw * .62
-            for s in cols:
-                a, acc = acc, acc + (s["nilai"][i] or 0)
-                y0, y1 = Y(a), Y(acc) + 2
-                o.append(f'<rect x="{L + cw * (i + .5) - w / 2:.1f}" y="{y1:.1f}" width="{w:.1f}" '
-                         f'height="{max(y0 - y1, 0):.1f}" fill="{s["warna"]}"/>')
-                if y0 - y1 > 30:
-                    o.append(_tx(L + cw * (i + .5), (y0 + y1) / 2 + 8, f(s["nilai"][i], dec), "middle", 22, 300,
-                                 "#fff" if s["warna"] in (MERAH, TUA) else "#000"))
-            o.append(_tx(L + cw * (i + .5), Y(acc) - 8, f(acc, dec), "middle", sz, 700))
-    elif cols:
-        kk = len(cols)
-        gw = cw * (.5 if n <= 3 else .74 if kk > 1 or judul else .68)
-        w = (gw - 3 * (kk - 1)) / kk
-        lebar = max(len(f(x, dec)) for s in cols for x in s["nilai"] if x is not None) * sz * .52
-        lz = max(15, min(sz, int(sz * (cw / kk + 2) / lebar))) if lebar > cw / kk + 2 else sz
-        for j, s in enumerate(cols):
-            for i, val in enumerate(s["nilai"]):
-                if val is None:
-                    continue
-                x = L + cw * i + (cw - gw) / 2 + j * (w + 3)
-                o.append(_bar(x, w, Y(max(lo, 0)), Y(val), s["warna"]))
-                o.append(_tx(x + w / 2, Y(val) + (-8 if val >= 0 else 24), f(val, dec), "middle", lz))
-    pos = _label_garis(garis, lo, hi) if garis else {}
-    for j, s in enumerate(garis):
-        pts = [(L + cw * (i + .5), Y(x), i, x) for i, x in enumerate(s["nilai"]) if x is not None]
-        if not pts:
-            continue
-        if s["tipe"] == "tangga":
-            d = f"M{pts[0][0] - cw / 2:.1f},{pts[0][1]:.1f}" + "".join(f"V{p[1]:.1f}H{p[0] + cw / 2:.1f}" for p in pts)
-        else:
-            d = "M" + "L".join(f"{p[0]:.1f},{p[1]:.1f}" for p in pts)
-        o.append(f'<path d="{d}" fill="none" stroke="{s["warna"]}" stroke-width="5" stroke-linejoin="round"/>')
-        for q, p in enumerate(pts):
-            if s["tipe"] == "tangga":
-                if q == 0 or pts[q - 1][3] != p[3]:
-                    o.append(_tx(p[0], p[1] - 14, f(p[3], s.get("desimal", dec)), "middle", sz))
-                continue
-            o.append(f'<circle cx="{p[0]:.1f}" cy="{p[1]:.1f}" r="7" fill="{s["warna"]}"/>')
-            if len(garis) == 1 or (j, p[2]) in pos:
-                dx, dy = 0, pos.get((j, p[2]), -17)
-                kiri, kanan = (pts[q - 1][3] if q else None), (pts[q + 1][3] if q + 1 < len(pts) else None)
-                if len(garis) == 1 and None not in (kiri, kanan):       # label menjauhi garis yang menanjak/menurun
-                    if kiri > p[3] <= kanan:
-                        dy = 32
-                    elif kiri < p[3] < kanan:
-                        dx = -16
-                    elif kiri > p[3] > kanan:
-                        dx = 18
-                if dy > 0 and p[1] + dy > B - 6:                        # jangan menabrak sumbu
-                    dy = -17
-                o.append(_tx(p[0] + dx, p[1] + dy, f(p[3], s.get("desimal", dec)), "middle", lz if cols else
-                             min(sz, int(cw / (len(f(p[3], dec)) * .54))), 300, "#000", True))
-    if legend:
-        for r, row in enumerate(rows):
-            for x, s in row:
-                g = s not in garis
-                o.append(f'<rect x="{L + x:.1f}" y="{by + 8 + 32 * r + (0 if g else 5)}" width="24" '
-                         f'height="{16 if g else 6}" fill="{s["warna"]}"/>')
-                o.append(_tx(L + x + 32, by + 25 + 32 * r, s["nama"], "start", 24))
-    return "".join(o)
-
-
-def svg(fig) -> str:
-    s = fig["seri"]
-    if fig.get("berdampingan"):                               # dua panel dengan sumbu masing-masing
-        isi = "".join(_plot(fig, [x], (565 * i, 0, 555, H), x["nama"], 19, x.get("desimal")) for i, x in enumerate(s))
-    else:
-        isi = _plot(fig, s)
-    return f'<svg viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg">{isi}</svg>'
 
 
 # ------------------------------------------------------------------ makro & industri
@@ -320,9 +159,10 @@ def _f_bulan(k, seri, P, **_):
         g = lambda x: f"{'naik' if x >= 0 else 'turun'} sebesar {f(abs(x), d)}% YoY"
         t = f"{k['nama']} <b>{g(v[-1])} pada {_nm(z)}</b>, " \
             f"dibandingkan {'kenaikan' if v[-2] >= 0 else 'penurunan'} sebesar {f(abs(v[-2]), d)}% pada {_nm(ks[-2])}."
-        hi = max(range(len(v)), key=lambda i: v[i])
-        if hi < len(v) - 1:
-            t += f" Dalam periode grafik, pertumbuhan tertinggi terjadi pada {_nm(ks[hi])} sebesar {f(v[hi], d)}%."
+        w = {a: b for a, b in semua.items() if a >= AWAL_BULAN}                 # rentang yang tampil di gambar
+        hi = max(w, key=lambda a: (w[a], a))
+        if hi != z:
+            t += f" Dalam periode grafik, pertumbuhan tertinggi terjadi pada {_nm(hi)} sebesar {f(w[hi], d)}%."
     elif k["tampil"] == "kurs":
         arah = "melemah" if v[-1] > v[-2] else "menguat"
         t = f"Rupiah {arah} pada {_nm(z)}. {k['nama']} rata-rata berada di <b>{u(v[-1])}</b>, " \
@@ -440,8 +280,16 @@ def makro_industri(st, kode, P) -> list[dict]:
         seri = semua.get("jisdor") if k.get("db") == "jisdor" else semua.get(f"{k.get('db')}|{k.get('tab')}")
         if k.get("db") and not I.masih_baru(seri, int(s.get("maks_umur_hari", 150))):
             continue
+        aneh = I.janggal(seri["bulan"], AWAL_BULAN) if k.get("cek_janggal") else []
+        if aneh:
+            log.warning("%s: data janggal tidak dipakai: %s", ind, aneh)
+            seri = {**seri, "bulan": {a: b for a, b in seri["bulan"].items() if a not in aneh}}
         try:
             fig = BUAT[k["tampil"]](k, seri, P, semua=semua)
+            if fig:
+                gambar.indikator(fig, k, seri, semua)
+                if aneh:
+                    fig["sumber"] += f" Tidak ditampilkan karena datanya janggal di sumber: {', '.join(map(_nm, aneh))}."
         except Exception as e:
             log.warning("%s: grafik '%s' gagal: %s", kode, ind, e)
             fig = None
@@ -467,12 +315,12 @@ def kuartal8(P):
     return out
 
 
-def deret(data, P, key, stok=False) -> list:
+def deret(data, P, key, stok=False, ps=None) -> list:
     """Nilai per kuartal (atau posisi akhir kuartal), sama dengan kolom tabel laporan: kuartal tahun lalu memakai angka
-    pembanding laporan tahun berikutnya bila ada."""
+    pembanding laporan tahun berikutnya bila ada. ps = daftar kuartal lain (bawaan 8 kuartal)."""
     from bot2_extractor.metrics import Calc
     out = []
-    for p in kuartal8(P):
+    for p in ps or kuartal8(P):
         v = None
         nx = type(p)(p.year + 1, p.idx)
         for q, i in ((nx, 2), (p, 4)):
@@ -553,6 +401,10 @@ def _fig(id_, judul, lab, seri, cur, div, teks, sumber, jenis="amt", desimal=Non
                 hitung=hit, teks=[t.strip() for t in teks if t.strip()], sumber=sumber, **k)
 
 
+def _bagi(v, div):
+    return [None if x is None else x / div for x in v]
+
+
 def _laba(data, P, kode, cur, div, sat, src, rev="revenue", nama="Pendapatan"):
     lab = [p.q_label for p in kuartal8(P)]
     d = _potong(lab, deret(data, P, rev), deret(data, P, "net_profit"))
@@ -570,14 +422,15 @@ def _laba(data, P, kode, cur, div, sat, src, rev="revenue", nama="Pendapatan"):
                 [dict(nama=nama, nilai=[x / div for x in a], warna=MERAH),
                  dict(nama="Laba bersih", nilai=[x / div for x in b], warna=MUDA)], cur, div, [t1, t2],
                 src + " Kuartalan dihitung dari selisih laporan kumulatif.", berdampingan=True,
-                hitung=hit + _hit_kum(nama, data, P, rev, div) + _hit_kum("Laba bersih", data, P, "net_profit", div))
+                hitung=hit + _hit_kum(nama, data, P, rev, div) + _hit_kum("Laba bersih", data, P, "net_profit", div),
+                panjang=lambda ps: [_bagi(deret(data, P, k, ps=ps), div) for k in (rev, "net_profit")])
 
 
 def _persen_teks(nama, v, lab):
     return f"{nama} berada di {f(v[-1])}% pada {lab[-1]}, dibandingkan {f(v[-2])}% pada {lab[-2]} dan {f(v[-5])}% pada {lab[-5]}."
 
 
-def _garis_persen(id_, judul, pasangan, lab, cur, div, src):
+def _garis_persen(id_, judul, pasangan, lab, cur, div, src, panjang):
     ada = [(n, v) for n, v in pasangan if v and _potong(lab, v)]
     if not ada:
         return None
@@ -594,17 +447,20 @@ def _garis_persen(id_, judul, pasangan, lab, cur, div, src):
     hit = [[f"{s['nama']} {lab[i]} vs {lab[i - j]} (bps)", abs(round((s["nilai"][i] - s["nilai"][i - j]) * 100)), "pct"]
            for s in seri for j in (1, 4) for i in range(j, len(lab))]
     return _fig(id_, judul.format(a=lab[0], b=lab[-1]), lab, seri, cur, div, [t[0], " ".join(t[1:])],
-                src + (" Sumbu tidak dimulai dari 0." if bebas else ""), "pct", 1, hitung=hit, sumbu_bebas=bebas)
+                src + (" Sumbu tidak dimulai dari 0." if bebas else ""), "pct", 1, hitung=hit, sumbu_bebas=bebas,
+                panjang=lambda ps: [panjang(ps)[s["nama"]] for s in seri])
 
 
 def _margin(data, P, kode, cur, div, src):
-    lab, rev = [p.q_label for p in kuartal8(P)], deret(data, P, "revenue")
+    nama = {"Margin laba kotor": "gross_profit", "Margin laba usaha": "operating_profit", "Margin laba bersih": "net_profit"}
 
-    def m(k):
-        return [None if x is None or not r or r <= 0 else x / r * 100 for x, r in zip(deret(data, P, k), rev)]
-    return _garis_persen("margin", f"Margin Laba {kode} per Kuartal, {{a}}–{{b}} (%)",
-                         [("Margin laba kotor", m("gross_profit")), ("Margin laba usaha", m("operating_profit")),
-                          ("Margin laba bersih", m("net_profit"))], lab, cur, div, src)
+    def m(ps):
+        rev = deret(data, P, "revenue", ps=ps)
+        return {n: [None if x is None or not r or r <= 0 else x / r * 100 for x, r in
+                    zip(deret(data, P, k, ps=ps), rev)] for n, k in nama.items()}
+    ps = kuartal8(P)
+    return _garis_persen("margin", f"Margin Laba {kode} per Kuartal, {{a}}–{{b}} (%)", list(m(ps).items()),
+                         [p.q_label for p in ps], cur, div, src, m)
 
 
 def _nama_segmen(names):
@@ -690,7 +546,8 @@ def _segmen_dari(pre, data, P, kode, cur, div, sat, src):
             seri.append(dict(nama=nama_sisa, nilai=[max(x, 0) for x in rest], warna=PUDAR))
         lab = [lab[i] for i in ok]
         return _fig("segmen", f"Pendapatan {kode} menurut Segmen, {lab[0]}–{lab[-1]} ({sat})", lab, seri, cur, div,
-                    [t1, t2], src + " Kuartalan dihitung dari selisih laporan kumulatif.", tumpuk=True, hitung=hit)
+                    [t1, t2], src + " Kuartalan dihitung dari selisih laporan kumulatif.", tumpuk=True, hitung=hit,
+                    panjang=lambda ps: _segmen_panjang(data, P, pre, top, len(seri) > len(top), div, ps))
     pakai = [k for k in urut if kum[k][1] > 0 and (kum[k][0] or 0) >= 0][:5]
     if len(pakai) < 2:
         return None
@@ -701,10 +558,33 @@ def _segmen_dari(pre, data, P, kode, cur, div, sat, src):
                 hitung=hit, tanpa_tumbuh=True)
 
 
+def _segmen_panjang(data, P, pre, top, ada_sisa, div, ps):
+    """Deret segmen untuk gambar. Kuartal yang jumlah segmennya tidak sama dengan pendapatan (mis. nama segmen berubah)
+    dikosongkan utuh, bukan digambar sebagian."""
+    kunci = {k for p in data["periods"].values() for s in ("cur", "prior") for k in p.get(s) or {}
+             if k.startswith(pre + "::")}
+    rev, q = deret(data, P, "revenue", ps=ps), {k: deret(data, P, k, ps=ps) for k in kunci}
+    out = [[] for _ in range(len(top) + ada_sisa)]
+    for i, r in enumerate(rev):
+        v = {k: x[i] or 0 for k, x in q.items()}
+        ok = r and abs(sum(v.values()) / r - 1) < .01 and all(x >= -.005 * r for x in v.values()) and \
+            all(v[k] >= 0 for k in top) and v[top[0]] > 0
+        utama = sum(v[k] for k in top)
+        isi = [v[k] / div for k in top] + ([max(r - utama, 0) / div] if ada_sisa else []) if ok else [None] * len(out)
+        if ok and not ada_sisa and abs(utama / r - 1) >= .01:
+            isi = [None] * len(out)
+        for o, x in zip(out, isi):
+            o.append(x)
+    return out
+
+
 def _kas(data, P, kode, cur, div, sat, src):
     lab = [p.q_label for p in kuartal8(P)]
-    cfo, cap = deret(data, P, "cf_cfo"), deret(data, P, "cf_capex")
-    cap = [None if x is None else abs(x) if x < 0 and all((y or 0) <= 0 for y in cap) else x for x in cap]
+
+    def capex(ps=None):
+        c = deret(data, P, "cf_capex", ps=ps)
+        return [None if x is None else abs(x) if x < 0 and all((y or 0) <= 0 for y in c) else x for x in c]
+    cfo, cap = deret(data, P, "cf_cfo"), capex()
     d = _potong(lab, cfo, cap) if all(x is None or x >= 0 for x in cap) else None
     dua = d is not None
     d = d or _potong(lab, cfo)
@@ -728,7 +608,8 @@ def _kas(data, P, kode, cur, div, sat, src):
                 f"{lab[0]}–{lab[-1]} ({sat})", lab, seri, cur, div, [t1, t2],
                 src + " Kuartalan dihitung dari selisih laporan kumulatif.",
                 hitung=_hit_kum("Arus kas operasi", data, P, "cf_cfo", div) +
-                (_hit_kum("Belanja modal", data, P, "cf_capex", div) if dua else []))
+                (_hit_kum("Belanja modal", data, P, "cf_capex", div) if dua else []),
+                panjang=lambda ps: [_bagi(deret(data, P, "cf_cfo", ps=ps), div)] + ([_bagi(capex(ps), div)] if dua else []))
 
 
 def _bank(data, P, kode, cur, div, sat, src):
@@ -747,26 +628,35 @@ def _bank(data, P, kode, cur, div, sat, src):
              f"{_beda(v[-1], v[-2], 'QoQ')}." for n, v in ((kr, a), (dpk, b))]
         out.append(_fig("kredit_dpk", f"{kr} dan Dana Pihak Ketiga {kode}, {L[0]}–{L[-1]} ({un})", L,
                         [dict(nama=kr, nilai=[x / dv for x in a], warna=MERAH),
-                         dict(nama=dpk, nilai=[x / dv for x in b], warna=MUDA)], cur, dv, t, src, desimal=ds, pembagi=dv))
-    r = {k: [] for k in ("r_nim", "r_coc", "r_casa", "r_ldr")}
-    est = False
-    for p in kuartal8(P):
-        m = {}
-        if p.key in data["periods"]:
-            try:
-                m = metrics.build(data, p)["m"]
-            except Exception as e:
-                log.info("%s %s: rasio bank tidak terhitung: %s", kode, p.label, e)
-        for k in r:
-            e = m.get("r_nim_est" if k == "r_nim" and "r_nim_est" in m else k) or {}
-            v = (e.get("vals") or [None] * 5)[4]
-            r[k].append(None if v is None else v * 100)
+                         dict(nama=dpk, nilai=[x / dv for x in b], warna=MUDA)], cur, dv, t, src, desimal=ds, pembagi=dv,
+                        panjang=lambda ps: [_bagi(deret(data, P, k, True, ps), dv) for k in ("bs_loans", "bs_deposits")]))
+    simpan = {}
+
+    def rasio(ps):
+        for p in ps:
+            if p.key in simpan:
+                continue
+            m = {}
+            if p.key in data["periods"]:
+                try:
+                    m = metrics.build(data, p)["m"]
+                except Exception as e:
+                    log.info("%s %s: rasio bank tidak terhitung: %s", kode, p.label, e)
+            simpan[p.key] = {}
+            for k in ("r_nim", "r_coc", "r_casa", "r_ldr"):
+                e = m.get("r_nim_est" if k == "r_nim" and "r_nim_est" in m else k) or {}
+                v = (e.get("vals") or [None] * 5)[4]
+                simpan[p.key][k] = None if v is None else v * 100
+        return {k: [simpan[p.key][k] for p in ps] for k in ("r_nim", "r_coc", "r_casa", "r_ldr")}
+    r = rasio(kuartal8(P))
+    pj = lambda nama: lambda ps: {n: rasio(ps)[k] for n, k in nama.items()}
+    nim = {"NIM (estimasi)": "r_nim", "Cost of credit (disetahunkan)": "r_coc"}
+    casa = {"Rasio CASA": "r_casa", "FDR" if syariah else "LDR": "r_ldr"}
     est = " NIM adalah estimasi: pendapatan bunga bersih kuartalan disetahunkan dibagi rata-rata aset produktif."
     out.append(_garis_persen("nim_coc", f"NIM dan Cost of Credit {kode} per Kuartal, {{a}}–{{b}} (%)",
-                             [("NIM (estimasi)", r["r_nim"]), ("Cost of credit (disetahunkan)", r["r_coc"])], lab, cur,
-                             div, src + est))
+                             [(n, r[k]) for n, k in nim.items()], lab, cur, div, src + est, pj(nim)))
     out.append(_garis_persen("casa_ldr", f"CASA dan {'FDR' if syariah else 'LDR'} {kode} per Akhir Kuartal, {{a}}–{{b}} (%)",
-                             [("Rasio CASA", r["r_casa"]), ("FDR" if syariah else "LDR", r["r_ldr"])], lab, cur, div, src))
+                             [(n, r[k]) for n, k in casa.items()], lab, cur, div, src, pj(casa)))
     out.append(_laba(data, P, kode, cur, div, sat, src, "nii",
                      "Pendapatan bagi hasil bersih" if syariah else "Pendapatan bunga bersih"))
     return out
@@ -782,7 +672,10 @@ def keuangan(data, P) -> list[dict]:
     else:
         out = [_laba(data, P, kode, cur, div, sat, src), _margin(data, P, kode, cur, div, src),
                _segmen(data, P, kode, cur, div, sat, src), _kas(data, P, kode, cur, div, sat, src)]
-    return [x for x in out if x]
+    out = [x for x in out if x]
+    for x in out:
+        gambar.keuangan(x, P, x.pop("panjang", None))
+    return out
 
 
 def lengkapi_riwayat(data) -> dict:
@@ -809,12 +702,12 @@ def susun(st, data, P) -> list[dict]:
             log.warning("%s %s: grafik %s gagal: %s", data["ticker"], P.label, nama, e, exc_info=True)
     for i, x in enumerate(out, 1):
         x["no"] = i
-        x["svg"] = svg(x)
     return out
 
 
 def paket(figs) -> list[dict]:
-    """Versi ringkas untuk paket Claude Duet (bahan teks dan pemeriksa angka)."""
+    """Versi ringkas untuk paket Claude Duet (bahan teks dan pemeriksa angka). `seri` = 8 kuartal / 13 bulan terakhir;
+    tertinggi dan terendah sepanjang gambar ada di `hitung`."""
     return [{"id": x["id"], "bagian": BAGIAN[x["bagian"]], "judul": x["judul"], "label": x["label"],
              "jenis_nilai": x["jenis_nilai"], **({"pembagi": x["pembagi"]} if x.get("pembagi") else {}),
              "seri": {s["nama"]: [None if v is None else round(v, 2 if abs(v) >= 100 else 4) for v in s["nilai"]] for s in x["seri"]},

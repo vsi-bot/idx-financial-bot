@@ -4,7 +4,8 @@
 - Diringkas per bulan ke cache bot `_Sistem/data_indikator.json` dan dibaca ulang paling sering tiap `segarkan_jam`.
   Bila Sheet tidak terbaca, cache terakhir dipakai. Tidak ada data = indikator tidak tampil (tidak dikarang).
 
-Bentuk seri: {"bulan": {"2026-09": [rata-rata, jumlah data]}, "akhir": "2026-09-30"}.
+Bentuk seri: {"bulan": {"2026-09": [rata-rata, jumlah data]}, "akhir": "2026-09-30", "hari": {"2026-09-30": nilai}};
+"hari" hanya untuk data harian, sejak SEJAK_HARI.
 """
 import functools
 import logging
@@ -18,6 +19,8 @@ from core import config as cfg
 log = logging.getLogger(__name__)
 CACHE = "data_indikator.json"
 SEJAK = "2021-01"
+SEJAK_HARI = "2024-01-01"
+VERSI = 2                        # naikkan bila bentuk cache berubah (memicu baca ulang Sheet)
 _BLN = {k: i for i, names in enumerate((
     ("jan",), ("feb",), ("mar",), ("apr",), ("mei", "may"), ("jun",), ("jul",), ("agu", "aug", "agt"), ("sep",),
     ("okt", "oct"), ("nov",), ("des", "dec")), 1) for k in names}
@@ -63,7 +66,7 @@ def tanggal(s) -> str | None:
 
 def ringkas(pasangan) -> dict:
     """[(tanggal, nilai)] -> seri. Bulan yang muncul dua kali (rilis ulang data bulanan) memakai nilai terakhir."""
-    g, akhir = {}, ""
+    g, akhir, hari = {}, "", {}
     for t, v in pasangan:
         if not t or v is None or t[:7] < SEJAK:
             continue
@@ -72,7 +75,10 @@ def ringkas(pasangan) -> dict:
             g[t] = [v]
         else:
             g.setdefault(t[:7], []).append(v)
-    return {"bulan": {k: [sum(v) / len(v), len(v)] for k, v in sorted(g.items())}, "akhir": akhir}
+            if t >= SEJAK_HARI:
+                hari[t] = v
+    return {"bulan": {k: [sum(v) / len(v), len(v)] for k, v in sorted(g.items())}, "akhir": akhir,
+            **({"hari": hari} if hari else {})}
 
 
 def _dari_tab(rows) -> dict:
@@ -105,7 +111,7 @@ def muat(st) -> dict:
     s = cfg.SETTINGS.get("indikator") or {}
     c = st.read_json(cfg.FOLDERS["system"], CACHE, default=None) or {"at": "", "seri": {}}
     now = datetime.now(timezone.utc)
-    if not c["at"] or now - datetime.fromisoformat(c["at"]) > timedelta(hours=float(s.get("segarkan_jam", 12))):
+    if not c["at"] or c.get("v") != VERSI or now - datetime.fromisoformat(c["at"]) > timedelta(hours=float(s.get("segarkan_jam", 12))):
         ok = 0
         for db in ("industri", "ekonomi"):
             want = {k["tab"] for k in konfig()["katalog"].values() if k.get("db") == db} | set(SELALU[db])
@@ -120,7 +126,7 @@ def muat(st) -> dict:
             except Exception as e:
                 log.warning("Database %s tidak terbaca (%s); memakai data terakhir.", db, e)
         if ok == 2:
-            c["at"] = now.isoformat()
+            c["at"], c["v"] = now.isoformat(), VERSI
         if ok:
             try:
                 st.write_json(cfg.FOLDERS["system"], CACHE, c)
@@ -159,6 +165,14 @@ def kumulatif(seri: dict, P, jumlah: bool = False) -> float | None:
     if len(L) < P.quarters * 3:
         return None
     return sum(v for v, _ in L) if jumlah else sum(v * n for v, n in L) / sum(n for _, n in L)
+
+
+def janggal(bulan: dict, sejak: str) -> list[str]:
+    """Bulan yang menyimpang > 5 poin dari dua tetangganya, padahal kedua tetangga berdekatan (<= 2,5 poin): salah isi di
+    sumber, mis. pertumbuhan kredit 0,0% di antara 10,4% dan 9,2%. Hanya untuk katalog bertanda `cek_janggal`."""
+    ks = [k for k in sorted(bulan) if k >= sejak]
+    return [b for a, b, c in zip(ks, ks[1:], ks[2:]) if abs(bulan[a][0] - bulan[c][0]) <= 2.5 and
+            min(abs(bulan[b][0] - bulan[a][0]), abs(bulan[b][0] - bulan[c][0])) > 5]
 
 
 def masih_baru(seri: dict, hari: int, today: date | None = None) -> bool:
